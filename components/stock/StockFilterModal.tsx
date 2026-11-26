@@ -1,343 +1,375 @@
-
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
+import { X, Filter, RotateCcw, Layers, CalendarDays, Radio } from 'lucide-react';
 import { Channel, MasterOption } from '../../types';
-import { X, Check, Filter, RotateCcw, ChevronDown, ChevronUp, Type, Layers, Tag, LayoutTemplate, Activity, CalendarDays } from 'lucide-react';
-import { createPortal } from 'react-dom';
-import DatePickerModal, { formatDisplayDate } from '../ui/DatePickerModal';
+import BaseModal from '../common/BaseModal';
+import { getHexFromColorClass } from '../../utils/color';
+import {
+    StockFilterState,
+    StockFilterTabId,
+    DatePresetKey,
+    FilterOptionItem,
+    EMPTY_STOCK_FILTERS,
+    tabPanelVariants,
+    getPresetRange
+} from './filter/StockFilterTypes';
+import StockWorkflowTab from './filter/StockWorkflowTab';
+import StockDnaTab from './filter/StockDnaTab';
+import StockTimelineTab from './filter/StockTimelineTab';
+
+export type { StockFilterState, StockFilterTabId };
 
 interface StockFilterModalProps {
     isOpen: boolean;
     onClose: () => void;
     channels: Channel[];
     masterOptions: MasterOption[];
-    
-    // Current State passed from parent
-    filters: {
-        channels: string[];
-        statuses: string[];
-        formats: string[];
-        pillars: string[];
-        categories: string[];
-        shootDateStart: string;
-        shootDateEnd: string;
-    };
-    
-    // Action
-    onApply: (newFilters: any) => void;
+    filters: StockFilterState;
+    onApply: (newFilters: StockFilterState) => void;
 }
 
 const StockFilterModal: React.FC<StockFilterModalProps> = ({
-    isOpen, onClose, channels, masterOptions,
+    isOpen,
+    onClose,
+    channels,
+    masterOptions,
     filters,
     onApply
 }) => {
-    // Local State for "Drafting" filters
-    const [localFilters, setLocalFilters] = useState(filters);
+    const [localFilters, setLocalFilters] = useState<StockFilterState>(filters);
+    const [activeTab, setActiveTab] = useState<StockFilterTabId>('WORKFLOW');
     const [isStartOpen, setIsStartOpen] = useState(false);
     const [isEndOpen, setIsEndOpen] = useState(false);
-    
-    // UI State for Collapsible Zones
-    const [expandedZones, setExpandedZones] = useState<{
-        DNA: boolean;
-        WORKFLOW: boolean;
-        TIMELINE: boolean;
-    }>({
-        DNA: false,
-        WORKFLOW: false,
-        TIMELINE: false
-    });
 
-    // Sync when opening
     useEffect(() => {
         if (isOpen) {
             setLocalFilters(filters);
+            setActiveTab('WORKFLOW');
         }
     }, [isOpen, filters]);
 
-    // --- Master Data Options ---
-    const contentStatuses = useMemo(() => masterOptions.filter(o => o.type === 'STATUS' && o.isActive).sort((a, b) => a.sortOrder - b.sortOrder), [masterOptions]);
-    const formatOptions = useMemo(() => masterOptions.filter(o => o.type === 'FORMAT' && o.isActive).sort((a, b) => a.sortOrder - b.sortOrder), [masterOptions]);
-    const pillarOptions = useMemo(() => masterOptions.filter(o => o.type === 'PILLAR' && o.isActive).sort((a, b) => a.sortOrder - b.sortOrder), [masterOptions]);
-    const categoryOptions = useMemo(() => masterOptions.filter(o => o.type === 'CATEGORY' && o.isActive).sort((a, b) => a.sortOrder - b.sortOrder), [masterOptions]);
-
-    const toggleFilter = (key: keyof typeof localFilters, value: string) => {
-        setLocalFilters(prev => {
-            const currentList = prev[key] as string[];
-            const newList = currentList.includes(value) 
-                ? currentList.filter(item => item !== value) 
-                : [...currentList, value];
-            return { ...prev, [key]: newList };
-        });
-    };
-
-    const handleDateChange = (key: 'shootDateStart' | 'shootDateEnd', value: string) => {
-        setLocalFilters(prev => ({ ...prev, [key]: value }));
-    };
-
-    const handleReset = () => {
-        setLocalFilters({
-            channels: [],
-            statuses: [],
-            formats: [],
-            pillars: [],
-            categories: [],
-            shootDateStart: '',
-            shootDateEnd: ''
-        });
-    };
-
-    const handleApply = () => {
-        onApply(localFilters);
-        onClose();
-    };
-
-    const toggleZone = (zone: keyof typeof expandedZones) => {
-        setExpandedZones(prev => ({ ...prev, [zone]: !prev[zone] }));
-    };
-
-    if (!isOpen) return null;
-
-    // Calc Counts for Badges
-    const countDNA = localFilters.formats.length + localFilters.pillars.length + localFilters.categories.length;
-    const countWorkflow = localFilters.channels.length + localFilters.statuses.length;
-    const countTimeline = localFilters.shootDateStart ? 1 : 0;
-
-    // Helper for rendering chip section
-    const RenderSection = ({ title, icon: Icon, options, filterKey, colorTheme = 'indigo' }: any) => (
-        <div className="mb-6 last:mb-0">
-            <label className={`text-xs font-black uppercase tracking-wider mb-3 flex items-center gap-1.5 text-${colorTheme}-400`}>
-                <Icon className="w-3.5 h-3.5" /> {title}
-            </label>
-            <div className="flex flex-wrap gap-2">
-                {options.map((opt: any) => {
-                    const isSelected = (localFilters[filterKey as keyof typeof localFilters] as string[]).includes(opt.key || opt.id);
-                    const activeClass = opt.color || `bg-${colorTheme}-100 text-${colorTheme}-700 border-${colorTheme}-200`;
-                    
-                    return (
-                        <button
-                            key={opt.key || opt.id}
-                            onClick={() => toggleFilter(filterKey, opt.key || opt.id)}
-                            className={`
-                                px-3 py-1.5 rounded-lg text-xs font-bold transition-all border flex items-center gap-1.5
-                                ${isSelected 
-                                    ? `ring-2 ring-offset-1 ring-${colorTheme}-200 ${activeClass}` 
-                                    : 'bg-white border-gray-200 text-gray-400 hover:border-gray-300 hover:bg-gray-50'}
-                            `}
-                        >
-                            {opt.label || opt.name}
-                            {isSelected && <Check className="w-3 h-3" />}
-                        </button>
-                    );
-                })}
-            </div>
-        </div>
+    const statusItems = useMemo<FilterOptionItem[]>(
+        () =>
+            masterOptions
+                .filter((o) => o.type === 'STATUS' && o.isActive)
+                .sort((a, b) => a.sortOrder - b.sortOrder)
+                .map((o) => ({ id: o.key, label: o.label, colorHex: getHexFromColorClass(o.color) })),
+        [masterOptions]
     );
 
-    return createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-indigo-950/60 backdrop-blur-sm p-4 animate-in fade-in duration-300 font-sans">
-            <div className="bg-white w-full max-w-2xl rounded-[2.5rem] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-300 border-4 border-white ring-1 ring-gray-200">
-                
-                {/* Header */}
-                <div className="px-8 py-6 border-b border-gray-100 bg-white shrink-0 flex justify-between items-center bg-gradient-to-r from-gray-50 to-white relative z-20">
-                    <div>
-                        <h3 className="text-[26px] font-bold text-gray-800 flex items-center gap-2">
-                            <span className="bg-indigo-600 text-white p-2 rounded-xl shadow-lg shadow-indigo-200">
-                                <Filter className="w-5 h-5" />
-                            </span>
-                            Content Equalizer
+    const formatItems = useMemo<FilterOptionItem[]>(
+        () =>
+            masterOptions
+                .filter((o) => o.type === 'FORMAT' && o.isActive)
+                .sort((a, b) => a.sortOrder - b.sortOrder)
+                .map((o) => ({ id: o.key, label: o.label, colorHex: getHexFromColorClass(o.color) })),
+        [masterOptions]
+    );
+
+    const pillarItems = useMemo<FilterOptionItem[]>(
+        () =>
+            masterOptions
+                .filter((o) => o.type === 'PILLAR' && o.isActive)
+                .sort((a, b) => a.sortOrder - b.sortOrder)
+                .map((o) => ({ id: o.key, label: o.label, colorHex: getHexFromColorClass(o.color) })),
+        [masterOptions]
+    );
+
+    const categoryItems = useMemo<FilterOptionItem[]>(
+        () =>
+            masterOptions
+                .filter((o) => o.type === 'CATEGORY' && o.isActive)
+                .sort((a, b) => a.sortOrder - b.sortOrder)
+                .map((o) => ({ id: o.key, label: o.label, colorHex: getHexFromColorClass(o.color) })),
+        [masterOptions]
+    );
+
+    const toggleArrayItem = useCallback(
+        (key: 'channels' | 'statuses' | 'formats' | 'pillars' | 'categories', value: string) => {
+            setLocalFilters((prev) => {
+                const currentList = prev[key];
+                const updated = currentList.includes(value)
+                    ? currentList.filter((item) => item !== value)
+                    : [...currentList, value];
+                return { ...prev, [key]: updated };
+            });
+        },
+        []
+    );
+
+    const toggleBatchItems = useCallback(
+        (key: 'channels' | 'statuses' | 'formats' | 'pillars' | 'categories', batchIds: string[]) => {
+            setLocalFilters((prev) => {
+                const currentList = prev[key];
+                const allSelected = batchIds.length > 0 && batchIds.every((id) => currentList.includes(id));
+                const nextList = allSelected
+                    ? currentList.filter((id) => !batchIds.includes(id))
+                    : Array.from(new Set([...currentList, ...batchIds]));
+                return { ...prev, [key]: nextList };
+            });
+        },
+        []
+    );
+
+    const handleDateChange = useCallback((key: 'shootDateStart' | 'shootDateEnd', value: string) => {
+        setLocalFilters((prev) => {
+            if (key === 'shootDateStart' && value && prev.shootDateEnd && value > prev.shootDateEnd) {
+                return { ...prev, shootDateStart: value, shootDateEnd: '' };
+            }
+            if (key === 'shootDateEnd' && value && prev.shootDateStart && value < prev.shootDateStart) {
+                return { ...prev, shootDateStart: value, shootDateEnd: value };
+            }
+            return { ...prev, [key]: value };
+        });
+    }, []);
+
+    const handleApplyDatePreset = useCallback((preset: DatePresetKey) => {
+        const range = getPresetRange(preset);
+        setLocalFilters((prev) => {
+            const isAlreadyActive =
+                prev.shootDateStart === range.start && prev.shootDateEnd === range.end;
+            if (isAlreadyActive) {
+                return { ...prev, shootDateStart: '', shootDateEnd: '' };
+            }
+            return {
+                ...prev,
+                shootDateStart: range.start,
+                shootDateEnd: range.end
+            };
+        });
+    }, []);
+
+    const handleClearTimeline = useCallback(() => {
+        setLocalFilters((prev) => ({
+            ...prev,
+            shootDateStart: '',
+            shootDateEnd: ''
+        }));
+    }, []);
+
+    const handleReset = useCallback(() => {
+        setLocalFilters(EMPTY_STOCK_FILTERS);
+    }, []);
+
+    const handleApply = useCallback(() => {
+        onApply(localFilters);
+        onClose();
+    }, [localFilters, onApply, onClose]);
+
+    // Exact active item badge counts per tab
+    const countWorkflow = localFilters.channels.length + localFilters.statuses.length;
+    const countDNA =
+        localFilters.formats.length + localFilters.pillars.length + localFilters.categories.length;
+    const countTimeline =
+        (localFilters.shootDateStart ? 1 : 0) + (localFilters.shootDateEnd ? 1 : 0);
+    const totalActiveCount = countWorkflow + countDNA + countTimeline;
+
+    const tabs = useMemo(
+        () => [
+            { id: 'WORKFLOW' as const, label: 'ช่องทางและสถานะ', icon: Radio, count: countWorkflow },
+            { id: 'DNA' as const, label: 'Content DNA', icon: Layers, count: countDNA },
+            { id: 'TIMELINE' as const, label: 'ช่วงเวลา', icon: CalendarDays, count: countTimeline }
+        ],
+        [countWorkflow, countDNA, countTimeline]
+    );
+
+    return (
+        <MotionConfig reducedMotion="user">
+            <BaseModal
+                isOpen={isOpen}
+                onClose={onClose}
+                zIndex={10000}
+                closeOnEscape={!isStartOpen && !isEndOpen}
+                backdropClassName="bg-slate-900/45 backdrop-blur-sm"
+                windowClassName="bg-white w-full sm:max-w-2xl rounded-t-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col h-[82dvh] sm:h-[600px] max-h-[92dvh] sm:max-h-[86dvh] border border-slate-200 font-sans"
+            >
+                {/* Mobile Bottom-Sheet Drag Handle */}
+                <div className="sm:hidden flex justify-center pt-2 pb-0.5 shrink-0 bg-white">
+                    <span className="w-9 h-1 rounded-full bg-slate-200" aria-hidden="true" />
+                </div>
+
+                {/* 1. Compact Header (shrink-0) */}
+                <div className="shrink-0 px-4 sm:px-5 py-3 border-b border-slate-200 bg-white flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center shrink-0">
+                            <Filter className="w-4 h-4" />
+                        </div>
+                        <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                            ตัวกรองคลังคอนเทนต์
                         </h3>
-                        <p className="text-gray-400 text-xs font-medium ml-1 mt-1">ปรับแต่งการค้นหาคอนเทนต์แบบละเอียด</p>
                     </div>
-                    <button onClick={onClose} className="p-2 bg-gray-100 hover:bg-gray-200 rounded-full text-gray-400 transition-colors">
-                        <X className="w-5 h-5" />
+
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="ปิดหน้าต่างตัวกรอง"
+                        className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                        <X className="w-4 h-4" />
                     </button>
                 </div>
 
-                <div className="p-6 md:p-8 overflow-y-auto flex-1 bg-[#f8fafc] scrollbar-thin scrollbar-thumb-indigo-100 space-y-4">
-                    
-                    {/* ZONE A: Content DNA */}
-                    <div className={`bg-white rounded-3xl border transition-all duration-300 ${expandedZones.DNA ? 'border-pink-200 shadow-md ring-1 ring-pink-50' : 'border-gray-200 shadow-sm hover:border-pink-200'}`}>
-                        <button 
-                            onClick={() => toggleZone('DNA')}
-                            className="w-full px-6 py-5 flex items-center justify-between bg-transparent hover:bg-pink-50/30 transition-colors group rounded-3xl"
-                        >
-                            <div className="flex items-center gap-3">
-                                <span className="text-2xl group-hover:scale-110 transition-transform duration-300 drop-shadow-sm">🧬</span>
-                                <div className="text-left">
-                                    <h4 className="text-sm font-black text-gray-800 group-hover:text-pink-600 transition-colors">Content DNA</h4>
-                                    <p className="text-[10px] text-gray-400">Format, Pillar, Category</p>
-                                </div>
-                                {countDNA > 0 && (
-                                    <span className="bg-pink-100 text-pink-600 text-[10px] font-bold px-2 py-0.5 rounded-full border border-pink-200 ml-2 animate-in zoom-in">
-                                        {countDNA} Selected
-                                    </span>
-                                )}
-                            </div>
-                            <div className={`p-2 rounded-full transition-all duration-500 ease-in-out ${expandedZones.DNA ? 'bg-pink-100 text-pink-500 rotate-180' : 'bg-gray-50 text-gray-400 group-hover:bg-white'}`}>
-                                <ChevronDown className="w-4 h-4" />
-                            </div>
-                        </button>
-                        
-                        {/* Smooth Height Transition Wrapper */}
-                        <div className={`grid transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${expandedZones.DNA ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
-                            <div className="overflow-hidden">
-                                <div className="px-6 pb-6 pt-2 border-t border-gray-50 relative">
-                                    <div className="absolute top-0 right-0 w-32 h-32 bg-pink-50 rounded-bl-full opacity-50 pointer-events-none transition-opacity duration-500"></div>
-                                    <div className="relative z-10 space-y-6 pt-2">
-                                        <RenderSection title="Format (รูปแบบ)" icon={Type} options={formatOptions} filterKey="formats" colorTheme="pink" />
-                                        <RenderSection title="Pillar (แกนเนื้อหา)" icon={Layers} options={pillarOptions} filterKey="pillars" colorTheme="blue" />
-                                        <RenderSection title="Category (หมวดหมู่)" icon={Tag} options={categoryOptions} filterKey="categories" colorTheme="slate" />
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* ZONE B: Workflow */}
-                    <div className={`bg-white rounded-3xl border transition-all duration-300 ${expandedZones.WORKFLOW ? 'border-indigo-200 shadow-md ring-1 ring-indigo-50' : 'border-gray-200 shadow-sm hover:border-indigo-200'}`}>
-                         <button 
-                            onClick={() => toggleZone('WORKFLOW')}
-                            className="w-full px-6 py-5 flex items-center justify-between bg-transparent hover:bg-indigo-50/30 transition-colors group rounded-3xl"
-                        >
-                            <div className="flex items-center gap-3">
-                                <span className="text-2xl group-hover:scale-110 transition-transform duration-300 drop-shadow-sm">🚦</span>
-                                <div className="text-left">
-                                    <h4 className="text-sm font-black text-gray-800 group-hover:text-indigo-600 transition-colors">Workflow & Origin</h4>
-                                    <p className="text-[10px] text-gray-400">Channel, Status</p>
-                                </div>
-                                {countWorkflow > 0 && (
-                                    <span className="bg-indigo-100 text-indigo-600 text-[10px] font-bold px-2 py-0.5 rounded-full border border-indigo-200 ml-2 animate-in zoom-in">
-                                        {countWorkflow} Selected
-                                    </span>
-                                )}
-                            </div>
-                            <div className={`p-2 rounded-full transition-all duration-500 ease-in-out ${expandedZones.WORKFLOW ? 'bg-indigo-100 text-indigo-500 rotate-180' : 'bg-gray-50 text-gray-400 group-hover:bg-white'}`}>
-                                <ChevronDown className="w-4 h-4" />
-                            </div>
-                        </button>
-
-                        <div className={`grid transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${expandedZones.WORKFLOW ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
-                            <div className="overflow-hidden">
-                                <div className="px-6 pb-6 pt-2 border-t border-gray-50 relative">
-                                    <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-50 rounded-bl-full opacity-50 pointer-events-none transition-opacity duration-500"></div>
-                                    <div className="relative z-10 space-y-6 pt-2">
-                                        <RenderSection title="Channel (ช่องทาง)" icon={LayoutTemplate} options={channels} filterKey="channels" colorTheme="indigo" />
-                                        <RenderSection title="Status (สถานะ)" icon={Activity} options={contentStatuses} filterKey="statuses" colorTheme="orange" />
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* ZONE C: Timeline */}
-                    <div className={`bg-white rounded-3xl border transition-all duration-300 ${expandedZones.TIMELINE ? 'border-purple-200 shadow-md ring-1 ring-purple-50' : 'border-gray-200 shadow-sm hover:border-purple-200'}`}>
-                         <button 
-                            onClick={() => toggleZone('TIMELINE')}
-                            className="w-full px-6 py-5 flex items-center justify-between bg-transparent hover:bg-purple-50/30 transition-colors group rounded-3xl"
-                        >
-                            <div className="flex items-center gap-3">
-                                <span className="text-2xl group-hover:scale-110 transition-transform duration-300 drop-shadow-sm">⏳</span>
-                                <div className="text-left">
-                                    <h4 className="text-sm font-black text-gray-800 group-hover:text-purple-600 transition-colors">Timeline</h4>
-                                    <p className="text-[10px] text-gray-400">Shoot Date Range</p>
-                                </div>
-                                {countTimeline > 0 && (
-                                    <span className="bg-purple-100 text-purple-600 text-[10px] font-bold px-2 py-0.5 rounded-full border border-purple-200 ml-2 animate-in zoom-in">
-                                        Active
-                                    </span>
-                                )}
-                            </div>
-                            <div className={`p-2 rounded-full transition-all duration-500 ease-in-out ${expandedZones.TIMELINE ? 'bg-purple-100 text-purple-500 rotate-180' : 'bg-gray-50 text-gray-400 group-hover:bg-white'}`}>
-                                <ChevronDown className="w-4 h-4" />
-                            </div>
-                        </button>
-
-                        <div className={`grid transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] ${expandedZones.TIMELINE ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
-                            <div className="overflow-hidden">
-                                <div className="px-6 pb-6 pt-2 border-t border-gray-50 relative">
-                                    <div className="absolute top-0 right-0 w-32 h-32 bg-purple-50 rounded-bl-full opacity-50 pointer-events-none transition-opacity duration-500"></div>
-                                    <div className="relative z-10 pt-2">
-                                        <div className="flex items-center gap-3 bg-gray-50 p-2 rounded-2xl border border-gray-200 transition-all">
-                                            <div className="relative flex-1">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setIsStartOpen(true)}
-                                                    className="w-full pl-9 pr-3 py-2 bg-white rounded-xl text-xs font-bold text-gray-700 hover:bg-gray-50 transition-all text-left flex items-center justify-between"
-                                                >
-                                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"><CalendarDays className="w-4 h-4" /></span>
-                                                    <span className="truncate">{formatDisplayDate(localFilters.shootDateStart)}</span>
-                                                </button>
-                                            </div>
-                                            <span className="text-gray-400 font-bold">➜</span>
-                                            <div className="relative flex-1">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setIsEndOpen(true)}
-                                                    className="w-full pl-9 pr-3 py-2 bg-white rounded-xl text-xs font-bold text-gray-700 hover:bg-gray-50 transition-all text-left flex items-center justify-between"
-                                                >
-                                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"><CalendarDays className="w-4 h-4" /></span>
-                                                    <span className="truncate">{formatDisplayDate(localFilters.shootDateEnd)}</span>
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        <DatePickerModal
-                                            isOpen={isStartOpen}
-                                            onClose={() => setIsStartOpen(false)}
-                                            selectedDate={localFilters.shootDateStart ? new Date(localFilters.shootDateStart) : undefined}
-                                            onSelect={(date) => {
-                                                if (date) {
-                                                    handleDateChange('shootDateStart', date.toISOString().split('T')[0]);
-                                                } else {
-                                                    handleDateChange('shootDateStart', '');
-                                                }
-                                            }}
+                {/* 2. Horizontal 3-Tab Navbar (shrink-0) */}
+                <nav
+                    aria-label="หมวดหมู่ตัวกรองคลังคอนเทนต์"
+                    className="shrink-0 px-4 sm:px-5 py-2 bg-slate-50/80 border-b border-slate-200 overflow-x-auto scrollbar-hide"
+                >
+                    <div className="flex items-center gap-1.5 p-1 bg-slate-200/60 rounded-xl min-w-max sm:min-w-0">
+                        {tabs.map((tab) => {
+                            const Icon = tab.icon;
+                            const isActive = activeTab === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => setActiveTab(tab.id)}
+                                    aria-current={isActive ? 'page' : undefined}
+                                    className={`relative flex-1 min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer select-none ${
+                                        isActive
+                                            ? 'text-indigo-700'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                >
+                                    {isActive && (
+                                        <motion.span
+                                            layoutId="stockFilterNavbarPill"
+                                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                                            className="absolute inset-0 bg-white rounded-lg shadow-xs border border-slate-200/80"
                                         />
+                                    )}
 
-                                        <DatePickerModal
-                                            isOpen={isEndOpen}
-                                            onClose={() => setIsEndOpen(false)}
-                                            selectedDate={localFilters.shootDateEnd ? new Date(localFilters.shootDateEnd) : undefined}
-                                            minDate={localFilters.shootDateStart ? new Date(localFilters.shootDateStart) : undefined}
-                                            onSelect={(date) => {
-                                                if (date) {
-                                                    handleDateChange('shootDateEnd', date.toISOString().split('T')[0]);
-                                                } else {
-                                                    handleDateChange('shootDateEnd', '');
-                                                }
-                                            }}
+                                    <span className="relative z-10 flex items-center gap-1.5">
+                                        <Icon
+                                            className={`w-3.5 h-3.5 shrink-0 ${
+                                                isActive ? 'text-indigo-600' : 'text-slate-400'
+                                            }`}
                                         />
-                                        <p className="text-[10px] text-gray-400 mt-2 ml-1">
-                                            * เลือกช่วงเวลาวันที่ถ่ายทำ (Shoot Date) เพื่อดูคิวงาน
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
+                                        <span>{tab.label}</span>
+                                        <AnimatePresence>
+                                            {tab.count > 0 && (
+                                                <motion.span
+                                                    key={`badge-${tab.id}`}
+                                                    initial={{ opacity: 0, scale: 0.7 }}
+                                                    animate={{ opacity: 1, scale: 1 }}
+                                                    exit={{ opacity: 0, scale: 0.7 }}
+                                                    transition={{ duration: 0.14 }}
+                                                    className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none tabular-nums ${
+                                                        isActive
+                                                            ? 'bg-indigo-600 text-white'
+                                                            : 'bg-indigo-100 text-indigo-700'
+                                                    }`}
+                                                >
+                                                    +{tab.count}
+                                                </motion.span>
+                                            )}
+                                        </AnimatePresence>
+                                    </span>
+                                </button>
+                            );
+                        })}
                     </div>
+                </nav>
 
+                {/* 3. Fixed-Frame Scrollable Tab Content (flex-1 min-h-0 overflow-y-auto) */}
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 bg-white">
+                    <AnimatePresence mode="wait" initial={false}>
+                        {activeTab === 'WORKFLOW' && (
+                            <motion.div
+                                key="WORKFLOW"
+                                variants={tabPanelVariants}
+                                initial="hidden"
+                                animate="visible"
+                                exit="exit"
+                            >
+                                <StockWorkflowTab
+                                    channels={channels}
+                                    statusItems={statusItems}
+                                    selectedChannels={localFilters.channels}
+                                    selectedStatuses={localFilters.statuses}
+                                    onToggleChannel={(id) => toggleArrayItem('channels', id)}
+                                    onToggleChannelGroup={(ids) => toggleBatchItems('channels', ids)}
+                                    onToggleStatus={(key) => toggleArrayItem('statuses', key)}
+                                    onToggleAllStatuses={(keys) => toggleBatchItems('statuses', keys)}
+                                />
+                            </motion.div>
+                        )}
+
+                        {activeTab === 'DNA' && (
+                            <motion.div
+                                key="DNA"
+                                variants={tabPanelVariants}
+                                initial="hidden"
+                                animate="visible"
+                                exit="exit"
+                            >
+                                <StockDnaTab
+                                    formatItems={formatItems}
+                                    pillarItems={pillarItems}
+                                    categoryItems={categoryItems}
+                                    selectedFormats={localFilters.formats}
+                                    selectedPillars={localFilters.pillars}
+                                    selectedCategories={localFilters.categories}
+                                    onToggleFormat={(key) => toggleArrayItem('formats', key)}
+                                    onTogglePillar={(key) => toggleArrayItem('pillars', key)}
+                                    onToggleCategory={(key) => toggleArrayItem('categories', key)}
+                                    onToggleSectionAll={(section, keys) => toggleBatchItems(section, keys)}
+                                />
+                            </motion.div>
+                        )}
+
+                        {activeTab === 'TIMELINE' && (
+                            <motion.div
+                                key="TIMELINE"
+                                variants={tabPanelVariants}
+                                initial="hidden"
+                                animate="visible"
+                                exit="exit"
+                            >
+                                <StockTimelineTab
+                                    shootDateStart={localFilters.shootDateStart}
+                                    shootDateEnd={localFilters.shootDateEnd}
+                                    isStartOpen={isStartOpen}
+                                    isEndOpen={isEndOpen}
+                                    onOpenStart={setIsStartOpen}
+                                    onOpenEnd={setIsEndOpen}
+                                    onDateChange={handleDateChange}
+                                    onApplyPreset={handleApplyDatePreset}
+                                    onClearTimeline={handleClearTimeline}
+                                />
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
                 </div>
 
-                {/* Footer */}
-                <div className="p-6 bg-white border-t border-gray-100 flex justify-between items-center shrink-0 shadow-[0_-10px_40px_rgba(0,0,0,0.05)] z-20">
-                    <button 
+                {/* 4. Compact Single-Row Footer (shrink-0) */}
+                <div className="shrink-0 px-4 sm:px-5 py-3 bg-slate-50/90 border-t border-slate-200 flex items-center justify-between gap-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                    <button
+                        type="button"
                         onClick={handleReset}
-                        className="flex items-center gap-2 px-5 py-3 rounded-2xl text-xs font-bold text-gray-500 hover:text-red-500 hover:bg-red-50 transition-colors"
+                        disabled={totalActiveCount === 0}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:pointer-events-none flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                     >
-                        <RotateCcw className="w-4 h-4" /> ล้างค่า (Reset)
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>ล้างค่า</span>
                     </button>
-                    <button 
-                        onClick={handleApply}
-                        className="px-8 py-3 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white rounded-2xl font-black shadow-lg shadow-indigo-200 transition-all active:scale-95 text-sm flex items-center gap-2 transform hover:-translate-y-0.5"
-                    >
-                        <Filter className="w-4 h-4" />
-                        ดูผลลัพธ์ (Show Results)
-                    </button>
-                </div>
 
-            </div>
-        </div>,
-        document.body
+                    <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.97 }}
+                        onClick={handleApply}
+                        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                        <Filter className="w-3.5 h-3.5" />
+                        <span>ดูผลลัพธ์</span>
+                        {totalActiveCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-white text-[11px] font-bold leading-none tabular-nums">
+                                +{totalActiveCount}
+                            </span>
+                        )}
+                    </motion.button>
+                </div>
+            </BaseModal>
+        </MotionConfig>
     );
 };
 

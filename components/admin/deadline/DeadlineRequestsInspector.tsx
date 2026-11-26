@@ -86,7 +86,7 @@ const DeadlineRequestsInspector: React.FC<DeadlineRequestsInspectorProps> = ({
                         </div>
                         <h3 className="text-sm text-slate-800 font-bold">เลือกคำขอจากรายการด้านซ้ายเพื่อพิจารณา</h3>
                         <p className="text-xs text-slate-500 max-w-sm mt-1 leading-relaxed">
-                            ตรวจสอบกำหนดส่งเดิม ภาระงานคงค้างของพนักงาน และกำหนดวันที่อนุมัติหรือส่งเหตุผลการปฏิเสธได้จากหน้านี้
+                            คลิกที่การ์ดเพื่อตรวจรายละเอียดรายใบ หรือติ๊กถูกหน้ารายการเพื่อจัดการหลายคำขอพร้อมกัน
                         </p>
                     </motion.div>
                 ) : (

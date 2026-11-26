@@ -33,6 +33,7 @@ interface TeamMemberRowProps {
     isFocused?: boolean;
     channels?: Channel[];
     masterOptions?: MasterOption[];
+    onOpenReview?: (taskId: string) => void;
 }
 
 // 7-Level Color Scale for Workload (Matching Modal)
@@ -91,7 +92,8 @@ const TeamMemberRow: React.FC<TeamMemberRowProps> = ({
     colorLens = 'STATUS',
     isFocused = false,
     channels,
-    masterOptions
+    masterOptions,
+    onOpenReview
 }) => {
     const [isHovered, setIsHovered] = useState(false);
 
@@ -461,6 +463,8 @@ const TeamMemberRow: React.FC<TeamMemberRowProps> = ({
                                         channels={channels}
                                         masterOptions={masterOptions}
                                         isFocused={isFocused}
+                                        isAdmin={currentUser?.role === 'ADMIN'}
+                                        onOpenReview={onOpenReview}
                                     />
                                 </DraggableTask>
                             );

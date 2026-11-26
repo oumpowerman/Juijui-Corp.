@@ -11,6 +11,7 @@ import DeadlineRequestsHeader from './deadline/DeadlineRequestsHeader';
 import DeadlineRequestsFilters from './deadline/DeadlineRequestsFilters';
 import DeadlineRequestsList from './deadline/DeadlineRequestsList';
 import DeadlineRequestsInspector from './deadline/DeadlineRequestsInspector';
+import DeadlineRequestsBatchInspector from './deadline/DeadlineRequestsBatchInspector';
 import DeadlineRequestsBatchBar from './deadline/DeadlineRequestsBatchBar';
 
 interface AdminDeadlineRequestsModalProps {
@@ -55,6 +56,8 @@ const AdminDeadlineRequestsModal: React.FC<AdminDeadlineRequestsModalProps> = ({
     const [selectedReq, setSelectedReq] = useState<DeadlineRequest | null>(null);
     const [customDate, setCustomDate] = useState<string>('');
     const [rejectionReason, setRejectionReason] = useState<string>('');
+    const [batchRejectionReason, setBatchRejectionReason] = useState<string>('');
+    const [isMobileBatchReviewOpen, setIsMobileBatchReviewOpen] = useState(false);
 
     // Sync local optimistic list with NotificationContext
     useEffect(() => {
@@ -68,6 +71,14 @@ const AdminDeadlineRequestsModal: React.FC<AdminDeadlineRequestsModalProps> = ({
             setSelectedReq(null);
         }
     }, [localRequests, selectedReq]);
+
+    // Reset batch-specific UI state whenever selection is cleared
+    useEffect(() => {
+        if (selectedIds.length === 0) {
+            setBatchRejectionReason('');
+            setIsMobileBatchReviewOpen(false);
+        }
+    }, [selectedIds.length]);
 
     // Sync customDate and reset rejectionReason whenever selected request changes
     useEffect(() => {
@@ -179,11 +190,23 @@ const AdminDeadlineRequestsModal: React.FC<AdminDeadlineRequestsModalProps> = ({
         return result;
     }, [localRequests, searchQuery, filterCategory, sortBy, tasks, currentUser.id]);
 
+    const selectedRequests = useMemo(() => {
+        const selectedSet = new Set(selectedIds);
+        return localRequests.filter((r) => selectedSet.has(r.id));
+    }, [localRequests, selectedIds]);
+
+    const uniqueSelectedTaskCount = useMemo(() => {
+        const keys = new Set(selectedRequests.map((r) => `${r.requestType || 'TASK'}:${r.taskId}`));
+        return keys.size;
+    }, [selectedRequests]);
+
     const otherAdminCount = useMemo(() => {
-        return localRequests.filter(
-            (r) => selectedIds.includes(r.id) && r.approverId && r.approverId !== currentUser.id
+        return selectedRequests.filter(
+            (r) => r.approverId && r.approverId !== currentUser.id
         ).length;
-    }, [localRequests, selectedIds, currentUser.id]);
+    }, [selectedRequests, currentUser.id]);
+
+    const isBatchMode = selectedIds.length > 0;
 
     const removeTargetRequestsOptimistically = (targetType: 'TASK' | 'GOAL', targetId: string) => {
         setLocalRequests((prev) =>
@@ -261,17 +284,47 @@ const AdminDeadlineRequestsModal: React.FC<AdminDeadlineRequestsModalProps> = ({
         }
     };
 
+    // Clicking a card switches cleanly to Single Inspection Mode (clearing batch checkboxes)
+    const handleInspectRequest = (req: DeadlineRequest | null) => {
+        if (req) {
+            setSelectedIds([]);
+            setIsMobileBatchReviewOpen(false);
+        }
+        setSelectedReq(req);
+    };
+
+    // Ticking a checkbox switches cleanly to Batch Mode (clearing single inspection)
     const toggleSelect = (id: string, e: React.MouseEvent) => {
         e.stopPropagation();
-        setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+        setSelectedIds((prev) => {
+            const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+            if (next.length > 0) {
+                setSelectedReq(null);
+            }
+            return next;
+        });
     };
 
     const handleSelectAll = () => {
         if (selectedIds.length === filteredRequests.length) {
             setSelectedIds([]);
         } else {
-            setSelectedIds(filteredRequests.map((r) => r.id));
+            const allIds = filteredRequests.map((r) => r.id);
+            if (allIds.length > 0) {
+                setSelectedReq(null);
+            }
+            setSelectedIds(allIds);
         }
+    };
+
+    const handleRemoveBatchItem = (id: string) => {
+        setSelectedIds((prev) => prev.filter((item) => item !== id));
+    };
+
+    const handleClearBatchSelection = () => {
+        setSelectedIds([]);
+        setBatchRejectionReason('');
+        setIsMobileBatchReviewOpen(false);
     };
 
     const handleBatchResolve = async (isApproved: boolean) => {
@@ -281,6 +334,7 @@ const AdminDeadlineRequestsModal: React.FC<AdminDeadlineRequestsModalProps> = ({
         const previousLocal = [...localRequests];
         const previousSelected = selectedReq ? { ...selectedReq } : null;
         const previousSelectedIds = [...selectedIds];
+        const previousBatchReason = batchRejectionReason;
 
         const selectedItems = previousLocal.filter((r) => selectedIds.includes(r.id));
 
@@ -300,10 +354,13 @@ const AdminDeadlineRequestsModal: React.FC<AdminDeadlineRequestsModalProps> = ({
             prev.filter((r) => !affectedKeys.has(`${r.requestType || 'TASK'}:${r.taskId}`))
         );
         setSelectedIds([]);
+        setBatchRejectionReason('');
+        setIsMobileBatchReviewOpen(false);
         if (selectedReq && affectedKeys.has(`${selectedReq.requestType || 'TASK'}:${selectedReq.taskId}`)) {
             setSelectedReq(null);
         }
 
+        const effectiveRejectReason = previousBatchReason.trim() || 'ไม่ผ่านเกณฑ์การพิจารณาแบบกลุ่ม';
         let successCount = 0;
         let failCount = 0;
 
@@ -317,7 +374,7 @@ const AdminDeadlineRequestsModal: React.FC<AdminDeadlineRequestsModalProps> = ({
                         isApproved,
                         isApproved ? req.newDeadline : undefined,
                         reqType,
-                        isApproved ? undefined : 'ไม่ผ่านเกณฑ์การพิจารณาแบบกลุ่ม'
+                        isApproved ? undefined : effectiveRejectReason
                     );
                     return success;
                 })
@@ -346,6 +403,7 @@ const AdminDeadlineRequestsModal: React.FC<AdminDeadlineRequestsModalProps> = ({
             setLocalRequests(previousLocal);
             setSelectedIds(previousSelectedIds);
             setSelectedReq(previousSelected);
+            setBatchRejectionReason(previousBatchReason);
             showToast(`มีรายการที่ไม่สามารถดำเนินการได้ ${failCount} รายการ กรุณาลองใหม่`, 'error');
         }
     };
@@ -434,7 +492,11 @@ const AdminDeadlineRequestsModal: React.FC<AdminDeadlineRequestsModalProps> = ({
 
             {/* Responsive Split-Pane Workspace: Master-Detail on mobile, 12-col Split on Desktop */}
             <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 relative overflow-hidden">
-                <div className={`${selectedReq ? 'hidden lg:flex' : 'flex'} lg:col-span-5 flex-col min-h-0 h-full`}>
+                <div
+                    className={`${
+                        selectedReq || (isBatchMode && isMobileBatchReviewOpen) ? 'hidden lg:flex' : 'flex'
+                    } lg:col-span-5 flex-col min-h-0 h-full`}
+                >
                     <DeadlineRequestsList
                         filteredRequests={filteredRequests}
                         selectedIds={selectedIds}
@@ -443,38 +505,62 @@ const AdminDeadlineRequestsModal: React.FC<AdminDeadlineRequestsModalProps> = ({
                         tasks={tasks}
                         toggleSelect={toggleSelect}
                         handleSelectAll={handleSelectAll}
-                        setSelectedReq={setSelectedReq}
+                        setSelectedReq={handleInspectRequest}
                         currentUser={currentUser}
                         duplicateCounts={duplicateCounts}
                     />
                 </div>
 
-                <div className={`${selectedReq ? 'flex' : 'hidden lg:flex'} lg:col-span-7 flex-col min-h-0 h-full`}>
-                    <DeadlineRequestsInspector
-                        selectedReq={selectedReq}
-                        insights={insights}
-                        customDate={customDate}
-                        setCustomDate={setCustomDate}
-                        rejectionReason={rejectionReason}
-                        setRejectionReason={setRejectionReason}
-                        isProcessingBatch={isProcessingBatch}
-                        rejectionTemplates={REJECTION_TEMPLATES}
-                        handleApprove={handleApprove}
-                        handleReject={handleReject}
-                        setSelectedReq={setSelectedReq}
-                        currentUser={currentUser}
-                        duplicateCount={currentDupCount}
-                    />
+                <div
+                    className={`${
+                        selectedReq || (isBatchMode && isMobileBatchReviewOpen) ? 'flex' : 'hidden lg:flex'
+                    } lg:col-span-7 flex-col min-h-0 h-full`}
+                >
+                    {isBatchMode ? (
+                        <DeadlineRequestsBatchInspector
+                            selectedRequests={selectedRequests}
+                            tasks={tasks}
+                            currentUser={currentUser}
+                            otherAdminCount={otherAdminCount}
+                            rejectionReason={batchRejectionReason}
+                            setRejectionReason={setBatchRejectionReason}
+                            rejectionTemplates={REJECTION_TEMPLATES}
+                            isProcessingBatch={isProcessingBatch}
+                            onRemoveItem={handleRemoveBatchItem}
+                            onClearSelection={handleClearBatchSelection}
+                            onBackMobile={() => setIsMobileBatchReviewOpen(false)}
+                            onBatchResolve={handleBatchResolve}
+                        />
+                    ) : (
+                        <DeadlineRequestsInspector
+                            selectedReq={selectedReq}
+                            insights={insights}
+                            customDate={customDate}
+                            setCustomDate={setCustomDate}
+                            rejectionReason={rejectionReason}
+                            setRejectionReason={setRejectionReason}
+                            isProcessingBatch={isProcessingBatch}
+                            rejectionTemplates={REJECTION_TEMPLATES}
+                            handleApprove={handleApprove}
+                            handleReject={handleReject}
+                            setSelectedReq={handleInspectRequest}
+                            currentUser={currentUser}
+                            duplicateCount={currentDupCount}
+                        />
+                    )}
                 </div>
             </div>
 
-            {/* Dedicated Non-Overlapping Batch Action Dock */}
-            <DeadlineRequestsBatchBar
-                selectedIds={selectedIds}
-                isProcessingBatch={isProcessingBatch}
-                handleBatchResolve={handleBatchResolve}
-                otherAdminCount={otherAdminCount}
-            />
+            {/* Mobile-only compact launcher to open Batch Summary after multi-selecting */}
+            {!selectedReq && !isMobileBatchReviewOpen && (
+                <DeadlineRequestsBatchBar
+                    selectedCount={selectedIds.length}
+                    uniqueTaskCount={uniqueSelectedTaskCount}
+                    isProcessingBatch={isProcessingBatch}
+                    onClearSelection={handleClearBatchSelection}
+                    onOpenBatchReview={() => setIsMobileBatchReviewOpen(true)}
+                />
+            )}
         </BaseModal>
     );
 };

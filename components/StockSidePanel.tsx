@@ -5,7 +5,7 @@ import {
     LayoutTemplate, SlidersHorizontal, Video, Sparkles,
     ChevronDown, Loader2
 } from 'lucide-react';
-import { format, isWithinInterval, startOfDay, endOfDay } from 'date-fns';
+import { format, startOfDay, endOfDay } from 'date-fns';
 import StockFilterModal from './stock/StockFilterModal';
 import { supabase } from '../lib/supabase';
 import { CONTENT_SUMMARY_FIELDS, mapContentRowToTask } from '../lib/taskSchema';
@@ -87,16 +87,16 @@ const StockSidePanel: React.FC<StockSidePanelProps> = ({
         if (filters.pillars.length > 0 && !filters.pillars.includes(t.pillar || '')) return false;
         if (filters.categories.length > 0 && !filters.categories.includes(t.category || '')) return false;
 
-        if (filters.shootDateStart) {
+        if (filters.shootDateStart || filters.shootDateEnd) {
             if (!t.shootDate) return false;
             const taskDate = startOfDay(new Date(t.shootDate));
-            const start = startOfDay(new Date(filters.shootDateStart));
-            
+            if (filters.shootDateStart) {
+                const start = startOfDay(new Date(filters.shootDateStart));
+                if (taskDate < start) return false;
+            }
             if (filters.shootDateEnd) {
                 const end = endOfDay(new Date(filters.shootDateEnd));
-                if (!isWithinInterval(taskDate, { start, end })) return false;
-            } else {
-                if (taskDate < start) return false;
+                if (taskDate > end) return false;
             }
         }
 
@@ -357,7 +357,8 @@ const StockSidePanel: React.FC<StockSidePanelProps> = ({
         filters.formats.length + 
         filters.pillars.length + 
         filters.categories.length + 
-        (filters.shootDateStart ? 1 : 0);
+        (filters.shootDateStart ? 1 : 0) +
+        (filters.shootDateEnd ? 1 : 0);
 
     if (!isOpen) return null;
 

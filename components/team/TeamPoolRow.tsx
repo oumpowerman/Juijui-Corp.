@@ -2,6 +2,8 @@ import React, { memo } from 'react';
 import { Users, AlertCircle, Zap } from 'lucide-react';
 import { Task, Status } from '../../types';
 import { STATUS_COLORS } from '../../constants';
+import { isTaskPendingReview } from '../../config/status';
+import PendingReviewBadge from './PendingReviewBadge';
 
 interface TeamPoolRowProps {
     type: 'POOL' | 'UNASSIGNED';
@@ -12,6 +14,8 @@ interface TeamPoolRowProps {
     isTaskOnDay: (task: Task, day: Date) => boolean;
     onDragStart?: (e: React.DragEvent, taskId: string, clickDate?: Date) => void;
     onTaskContextMenu?: (e: React.MouseEvent, task: Task, userId: string, date: Date) => void;
+    isAdmin?: boolean;
+    onOpenReview?: (taskId: string) => void;
 }
 
 const TeamPoolRow: React.FC<TeamPoolRowProps> = ({
@@ -22,6 +26,8 @@ const TeamPoolRow: React.FC<TeamPoolRowProps> = ({
     isTaskOnDay,
     onDragStart,
     onTaskContextMenu,
+    isAdmin = false,
+    onOpenReview,
 }) => {
     if (tasks.length === 0) return null;
 
@@ -84,10 +90,20 @@ const TeamPoolRow: React.FC<TeamPoolRowProps> = ({
                                     }
                                 }}
                                 title="คลิกเพื่อแก้ไข, คลิกขวาเพื่อจัดการ หรือกด Alt ค้างไว้แล้วลากเพื่อคัดลอกงาน"
-                                className={`text-[10px] p-2 rounded-lg cursor-grab active:cursor-grabbing border shadow-sm truncate hover:scale-105 transition-transform font-medium flex items-center ${STATUS_COLORS[task.status as Status]} ${config.borderColor} bg-white ring-1 ${config.ringColor}`}
+                                className={`text-[10px] p-2 rounded-lg cursor-grab active:cursor-grabbing border shadow-sm hover:scale-105 transition-transform font-medium flex items-center justify-between gap-1 min-w-0 ${STATUS_COLORS[task.status as Status]} ${config.borderColor} bg-white ring-1 ${config.ringColor}`}
                             >
-                                {isPool ? <Zap className={`w-3 h-3 mr-1 ${config.itemIconColor}`} /> : <AlertCircle className={`w-3 h-3 mr-1 ${config.itemIconColor}`} />}
-                                {task.title}
+                                <span className="flex items-center min-w-0 flex-1">
+                                    {isPool ? <Zap className={`w-3 h-3 mr-1 shrink-0 ${config.itemIconColor}`} /> : <AlertCircle className={`w-3 h-3 mr-1 shrink-0 ${config.itemIconColor}`} />}
+                                    <span className="truncate">{task.title}</span>
+                                </span>
+                                {isTaskPendingReview(task) && (
+                                    <PendingReviewBadge
+                                        taskId={task.id}
+                                        isAdmin={isAdmin}
+                                        onOpenReview={onOpenReview}
+                                        compact
+                                    />
+                                )}
                             </div>
                         ))}
                     </div>

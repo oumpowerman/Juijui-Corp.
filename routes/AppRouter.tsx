@@ -357,6 +357,7 @@ const AppRouterInner: React.FC<AppRouterProps> = ({ user, onManagerReadyChange }
                   handleUpdateChannel={handleUpdateChannel}
                   handleDeleteChannel={handleDeleteChannel}
                   handleOpenTaskById={handleOpenTaskById}
+                  onOpenReviewByTaskId={handleOpenReviewByTaskId}
                   handleAddQuest={handleAddQuest}
                   handleDeleteQuest={handleDeleteQuest}
                   updateManualProgress={updateManualProgress}

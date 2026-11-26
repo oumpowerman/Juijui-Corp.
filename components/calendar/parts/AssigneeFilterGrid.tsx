@@ -10,8 +10,8 @@ interface AssigneeFilterGridProps {
     toggleAssignee: (userId: string) => void;
     taskCountsByUser?: Record<string, number>;
     customChips?: ChipConfig[];
-    onSaveChip?: (chip: ChipConfig) => void;
-    onDeleteChip?: (id: string) => void;
+    onSaveChip?: (chip: ChipConfig) => void | Promise<boolean>;
+    onDeleteChip?: (id: string) => void | Promise<boolean>;
     onNotifyPin?: (label: string, isPin: boolean) => void;
 }
 
@@ -26,6 +26,7 @@ const AssigneeFilterGrid: React.FC<AssigneeFilterGridProps> = ({
     onNotifyPin
 }) => {
     const [searchQuery, setSearchQuery] = useState('');
+    const [pendingPinKey, setPendingPinKey] = useState<string | null>(null);
 
     const filteredUsers = users.filter(user => {
         if (!searchQuery.trim()) return true;
@@ -169,27 +170,40 @@ const AssigneeFilterGrid: React.FC<AssigneeFilterGridProps> = ({
                                 {onSaveChip && onDeleteChip && (
                                     <button
                                         type="button"
-                                        onClick={(e) => {
+                                        disabled={pendingPinKey === user.id}
+                                        onClick={async (e) => {
                                             e.stopPropagation();
-                                            const existing = customChips.find(c => c.type === 'ASSIGNEE' && c.value === user.id);
-                                            const userLabel = user.nickname || user.name.split(' ')[0];
-                                            if (existing) {
-                                                onDeleteChip(existing.id);
-                                                onNotifyPin?.(userLabel, false);
-                                            } else {
-                                                onSaveChip({
-                                                    id: `chip_usr_${user.id}`,
-                                                    label: userLabel,
-                                                    type: 'ASSIGNEE',
-                                                    value: user.id,
-                                                    colorTheme: userTheme.accentHex,
-                                                    scope: 'TASK',
-                                                    mode: 'INCLUDE'
-                                                });
-                                                onNotifyPin?.(userLabel, true);
+                                            if (pendingPinKey === user.id) return;
+                                            setPendingPinKey(user.id);
+                                            try {
+                                                const existing = customChips.find(
+                                                    c => c.type === 'ASSIGNEE' && c.value === user.id && (!c.scope || c.scope === 'TASK')
+                                                );
+                                                const userLabel = user.nickname || user.name.split(' ')[0];
+                                                if (existing) {
+                                                    const ok = await onDeleteChip(existing.id);
+                                                    if (ok !== false) {
+                                                        onNotifyPin?.(userLabel, false);
+                                                    }
+                                                } else {
+                                                    const ok = await onSaveChip({
+                                                        id: `chip_usr_${user.id}`,
+                                                        label: userLabel,
+                                                        type: 'ASSIGNEE',
+                                                        value: user.id,
+                                                        colorTheme: userTheme.accentHex,
+                                                        scope: 'TASK',
+                                                        mode: 'INCLUDE'
+                                                    });
+                                                    if (ok !== false) {
+                                                        onNotifyPin?.(userLabel, true);
+                                                    }
+                                                }
+                                            } finally {
+                                                setPendingPinKey(null);
                                             }
                                         }}
-                                        className={`p-1.5 rounded-xl border transition-all duration-200 active:scale-75 hover:scale-110 cursor-pointer ${
+                                        className={`p-1.5 rounded-xl border transition-all duration-200 active:scale-75 hover:scale-110 cursor-pointer disabled:opacity-50 disabled:cursor-wait ${
                                             isPinned 
                                                 ? 'bg-amber-100 border-amber-300 text-amber-600 shadow-sm ring-2 ring-amber-400/20' 
                                                 : 'bg-white border-stone-200 text-stone-400 hover:text-amber-500 hover:bg-amber-50 hover:border-amber-200'

@@ -101,3 +101,42 @@ export const isTaskTodo = (status: string): boolean => {
     
     return TODO_KEYWORDS.some(k => s.includes(k));
 };
+
+export interface ReviewStatusCandidate {
+    status?: string | null;
+    reviews?: Array<{ status?: string | null; round?: number }>;
+}
+
+export const isTaskPendingReview = (task?: ReviewStatusCandidate | null): boolean => {
+    if (!task) return false;
+    const s = (task.status || '').trim().toUpperCase();
+
+    // Never mark completed/approved tasks as pending review
+    if (s && isTaskCompleted(s)) return false;
+
+    if (
+        s === 'WAITING' ||
+        s === 'FEEDBACK' ||
+        s === 'FEEDBACK_1' ||
+        s.startsWith('WAITING_') ||
+        s.startsWith('FEEDBACK_') ||
+        s.includes('WAITING') ||
+        s.includes('FEEDBACK')
+    ) {
+        return true;
+    }
+
+    if (Array.isArray(task.reviews) && task.reviews.some(r => (r.status || '').toUpperCase() === 'PENDING')) {
+        return true;
+    }
+
+    return false;
+};
+
+export const getPendingReviewRound = (task?: ReviewStatusCandidate | null): number | null => {
+    if (!task || !Array.isArray(task.reviews)) return null;
+    const pending = [...task.reviews]
+        .reverse()
+        .find(r => (r.status || '').toUpperCase() === 'PENDING');
+    return typeof pending?.round === 'number' ? pending.round : null;
+};

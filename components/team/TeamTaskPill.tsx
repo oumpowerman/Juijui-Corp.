@@ -12,11 +12,13 @@ import {
     Sparkles, 
     Coins, 
     HelpCircle,
-    CheckCircle2
+    CheckCircle2,
+    ClipboardCheck
 } from 'lucide-react';
 import { differenceInCalendarDays, isBefore, startOfToday, format } from 'date-fns';
 import { motion, AnimatePresence } from 'framer-motion';
-import { isStockTerminalStatus } from '../../config/status';
+import { isStockTerminalStatus, isTaskPendingReview, getPendingReviewRound } from '../../config/status';
+import PendingReviewBadge from './PendingReviewBadge';
 
 interface TeamTaskPillProps {
     task: Task;
@@ -31,6 +33,8 @@ interface TeamTaskPillProps {
     channels?: Channel[];
     masterOptions?: MasterOption[];
     isFocused?: boolean;
+    isAdmin?: boolean;
+    onOpenReview?: (taskId: string) => void;
 }
 
 const TeamTaskPill: React.FC<TeamTaskPillProps> = ({
@@ -45,7 +49,9 @@ const TeamTaskPill: React.FC<TeamTaskPillProps> = ({
     onEditTask,
     channels,
     masterOptions,
-    isFocused
+    isFocused,
+    isAdmin = false,
+    onOpenReview
 }) => {
     const [isHovered, setIsHovered] = useState(false);
     const [showBelow, setShowBelow] = useState(false);
@@ -112,6 +118,9 @@ const TeamTaskPill: React.FC<TeamTaskPillProps> = ({
         return differenceInCalendarDays(startOfToday(), endDateObj) >= 7;
     }, [task.type, task.status, task.endDate, task.isUnscheduled, task.hasAnalytics]);
 
+    const isPendingReview = useMemo(() => isTaskPendingReview(task), [task]);
+    const pendingReviewRound = useMemo(() => getPendingReviewRound(task), [task]);
+
     // Resolve Status Label & Color from Master Data
     let statusLabel = '';
     let statusColor = 'bg-slate-100 text-slate-600 border-slate-200'; // Default Fallback
@@ -164,7 +173,7 @@ const TeamTaskPill: React.FC<TeamTaskPillProps> = ({
             <div 
                 role="button"
                 tabIndex={0}
-                aria-label={`งาน: ${task.title}. ${isOverdue ? `เกินกว่ากำหนด ${overdueDays} วัน.` : ''} สถานะ: ${statusLabel}`}
+                aria-label={`งาน: ${task.title}. ${isPendingReview ? 'สถานะรอตรวจ.' : ''} ${isOverdue ? `เกินกว่ากำหนด ${overdueDays} วัน.` : ''} สถานะ: ${statusLabel}`}
                 onClick={() => onEditTask(task)} 
                 onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -213,7 +222,15 @@ const TeamTaskPill: React.FC<TeamTaskPillProps> = ({
                         </div>
                         
                         {/* Little Indicators */}
-                        <div className="flex items-center gap-0.5 shrink-0 ml-1.5">
+                        <div className="flex items-center gap-1 shrink-0 ml-1.5">
+                            {isPendingReview && (
+                                <PendingReviewBadge
+                                    taskId={task.id}
+                                    isAdmin={isAdmin}
+                                    onOpenReview={onOpenReview}
+                                    compact
+                                />
+                            )}
                             {task.is_penalized && (
                                 <ShieldAlert className="w-3 h-3 text-red-650 shrink-0 animate-[pulse_1s_infinite]" />
                             )}
@@ -239,6 +256,22 @@ const TeamTaskPill: React.FC<TeamTaskPillProps> = ({
                     >
                         {/* Urgent / Overdue & SLA Warnings Header */}
                         <div className="flex flex-col gap-1.5">
+                            {isPendingReview && (
+                                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-amber-50 via-orange-50 to-orange-100/70 border border-orange-200 text-orange-800 font-bold text-[11px] leading-tight shadow-[0_2px_8px_rgba(249,115,22,0.12)]">
+                                    <span className="flex items-center gap-1.5 min-w-0">
+                                        <ClipboardCheck className="w-4 h-4 text-orange-600 shrink-0" />
+                                        <span className="truncate">
+                                            รอตรวจงาน{pendingReviewRound ? ` (รอบที่ ${pendingReviewRound})` : ''} · {task.type === 'CONTENT' ? 'FEEDBACK' : 'WAITING'}
+                                        </span>
+                                    </span>
+                                    {isAdmin && (
+                                        <span className="text-[9.5px] font-semibold text-orange-600 whitespace-nowrap shrink-0">
+                                            กดไอคอนเพื่อตรวจด่วน
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+
                             {isOverdue && (
                                 <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-red-600 font-bold text-[11px] leading-tight shadow-[0_2px_8px_rgba(239,68,68,0.06)]">
                                     <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
@@ -287,8 +320,8 @@ const TeamTaskPill: React.FC<TeamTaskPillProps> = ({
                             {/* Status */}
                             <div className="bg-slate-50/70 border border-slate-100 p-2 rounded-xl flex flex-col justify-between gap-1">
                                 <span className="text-slate-400 text-[10px] font-medium">สถานะ</span>
-                                <span className={`self-start px-2 py-0.5 rounded-lg text-[10px] font-bold border ${statusColor}`}>
-                                    {isOverdue ? (isCriticalOverdue ? 'STUCK' : 'OVERDUE') : statusLabel}
+                                <span className={`self-start px-2 py-0.5 rounded-lg text-[10px] font-bold border ${isPendingReview ? 'bg-orange-50 text-orange-700 border-orange-200' : statusColor}`}>
+                                    {isPendingReview ? statusLabel : isOverdue ? (isCriticalOverdue ? 'STUCK' : 'OVERDUE') : statusLabel}
                                 </span>
                             </div>
 

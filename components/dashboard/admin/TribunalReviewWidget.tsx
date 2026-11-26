@@ -15,6 +15,7 @@ const TribunalReviewWidget: React.FC<TribunalReviewWidgetProps> = ({ currentUser
     const { allUsers: users } = useTeam();
     const [reports, setReports] = useState<TribunalReport[]>([]);
     const [isCtrlOpen, setIsCtrlOpen] = useState(false);
+    const [selectedWidgetReportId, setSelectedWidgetReportId] = useState<string | null>(null);
 
     const fetchPendingReports = async () => {
         try {
@@ -140,7 +141,7 @@ const TribunalReviewWidget: React.FC<TribunalReviewWidgetProps> = ({ currentUser
                     }`}>
                         <ShieldAlert className={`w-3 h-3 shrink-0 ${hasPending && metrics.critical > 0 ? 'animate-pulse' : ''}`} /> ร้ายแรง/วิกฤต
                     </span>
-                    <p className={`text-sm mt-0.5 font-black ${
+                    <p className={`text-sm mt-0.5 font-bold tabular-nums ${
                         hasPending && metrics.critical > 0 ? 'text-red-700' : 'text-slate-700'
                     }`}>{metrics.critical} เรื่อง</p>
                     <p className={`text-[8.5px] font-medium mt-0.5 ${hasPending && metrics.critical > 0 ? 'text-red-500' : 'text-slate-450'}`}>พฤติกรรมขัดกฎค่อนข้างรุนแรง</p>
@@ -177,7 +178,10 @@ const TribunalReviewWidget: React.FC<TribunalReviewWidgetProps> = ({ currentUser
                             return (
                                 <div 
                                     key={rep.id} 
-                                    onClick={() => setIsCtrlOpen(true)}
+                                    onClick={() => {
+                                        setSelectedWidgetReportId(rep.id);
+                                        setIsCtrlOpen(true);
+                                    }}
                                     className="p-3 bg-white/90 rounded-2xl border-2 border-red-100 hover:border-red-400 hover:bg-white hover:shadow-md hover:shadow-red-500/10 transition-all duration-300 cursor-pointer text-left space-y-1.5 flex flex-col justify-between"
                                 >
                                     {/* Category Pill and Target info */}
@@ -236,8 +240,11 @@ const TribunalReviewWidget: React.FC<TribunalReviewWidgetProps> = ({ currentUser
                 <motion.button 
                     whileHover={{ scale: 1.02, y: -0.5 }}
                     whileTap={{ scale: 0.98 }}
-                    onClick={() => setIsCtrlOpen(true)}
-                    className={`w-full py-2.5 rounded-2xl text-[11px] flex items-center justify-center gap-1.5 shadow-2xs transition-all duration-300 font-bold text-center focus:outline-none ${
+                    onClick={() => {
+                        setSelectedWidgetReportId(null);
+                        setIsCtrlOpen(true);
+                    }}
+                    className={`w-full py-2.5 rounded-2xl text-[11px] flex items-center justify-center gap-1.5 shadow-2xs font-bold text-center focus:outline-none ${
                         hasPending 
                             ? 'bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-lg shadow-red-500/40 animate-pulse' 
                             : 'bg-slate-800 hover:bg-slate-900 text-white'
@@ -255,9 +262,13 @@ const TribunalReviewWidget: React.FC<TribunalReviewWidgetProps> = ({ currentUser
             {/* Interactive Full Administrative Modal */}
             <AdminTribunalReviewModal 
                 isOpen={isCtrlOpen} 
-                onClose={() => setIsCtrlOpen(false)} 
+                onClose={() => {
+                    setIsCtrlOpen(false);
+                    setSelectedWidgetReportId(null);
+                }} 
                 currentUser={currentUser} 
                 allUsers={users}
+                initialReportId={selectedWidgetReportId}
             />
         </div>
     );

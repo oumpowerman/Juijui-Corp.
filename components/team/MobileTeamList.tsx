@@ -31,7 +31,8 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import FeelingBubble, { BUBBLE_THEMES } from '../common/FeelingBubble';
 import UserAvatarWithHP from '../common/UserAvatarWithHP';
-import { isStockTerminalStatus } from '../../config/status';
+import { isStockTerminalStatus, isTaskPendingReview } from '../../config/status';
+import PendingReviewBadge from './PendingReviewBadge';
 
 // 7-Level Color Scale for Workload (Matching Desktop Modal)
 const WORKLOAD_LEVELS = [
@@ -75,6 +76,7 @@ interface MobileTeamListProps {
     channels?: Channel[];
     masterOptions?: MasterOption[];
     currentUser?: User | null;
+    onOpenReview?: (taskId: string) => void;
 }
 
 interface MobileTeamCardProps {
@@ -85,6 +87,7 @@ interface MobileTeamCardProps {
     channels?: Channel[];
     masterOptions?: MasterOption[];
     currentUser?: User | null;
+    onOpenReview?: (taskId: string) => void;
 }
 
 const MobileTaskPill: React.FC<{
@@ -92,7 +95,9 @@ const MobileTaskPill: React.FC<{
     onEditTask: (task: Task) => void;
     channels?: Channel[];
     masterOptions?: MasterOption[];
-}> = ({ task, onEditTask, channels, masterOptions }) => {
+    isAdmin?: boolean;
+    onOpenReview?: (taskId: string) => void;
+}> = ({ task, onEditTask, channels, masterOptions, isAdmin = false, onOpenReview }) => {
     // Get end date object safely
     const endDateObj = useMemo(() => {
         if (!task.endDate) return null;
@@ -118,6 +123,8 @@ const MobileTaskPill: React.FC<{
         if (task.type !== 'CONTENT' || task.isUnscheduled || !isTerminal || !task.endDate || task.hasAnalytics) return false;
         return differenceInCalendarDays(startOfToday(), endDateObj!) >= 7;
     }, [task.type, task.status, task.endDate, task.isUnscheduled, task.hasAnalytics, endDateObj]);
+
+    const isPendingReview = useMemo(() => isTaskPendingReview(task), [task]);
 
     // Resolve Status Label & Color from Master Data
     let statusLabel = task.status;
@@ -227,11 +234,22 @@ const MobileTaskPill: React.FC<{
             )}
 
             {/* Bottom metadata tags */}
-            <div className="flex items-center justify-between border-t border-slate-100/50 pt-2 pl-1.5 mt-0.5">
+            <div className="flex items-center justify-between gap-2 border-t border-slate-100/50 pt-2 pl-1.5 mt-0.5 flex-wrap">
                 {/* Status indicator */}
-                <span className={`px-2.5 py-0.5 rounded-lg text-[9px] font-extrabold border ${statusColor}`}>
-                    {statusLabel}
-                </span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className={`px-2.5 py-0.5 rounded-lg text-[9px] font-bold border ${statusColor}`}>
+                        {statusLabel}
+                    </span>
+                    {isPendingReview && (
+                        <PendingReviewBadge
+                            taskId={task.id}
+                            isAdmin={isAdmin}
+                            onOpenReview={onOpenReview}
+                            label={isAdmin ? 'ตรวจด่วน' : 'รอตรวจ'}
+                            compact={false}
+                        />
+                    )}
+                </div>
 
                 {/* Hours & Reviews info */}
                 <div className="flex items-center gap-2 font-mono text-[10px] text-slate-500">
@@ -266,8 +284,10 @@ const MobileTeamCard: React.FC<MobileTeamCardProps> = ({
     onEditTask, 
     channels, 
     masterOptions, 
-    currentUser 
+    currentUser,
+    onOpenReview
 }) => {
+    const isAdmin = currentUser?.role === 'ADMIN';
     const [isExpanded, setIsExpanded] = useState(false);
     const today = new Date();
 
@@ -440,6 +460,8 @@ const MobileTeamCard: React.FC<MobileTeamCardProps> = ({
                                 onEditTask={onEditTask}
                                 channels={channels}
                                 masterOptions={masterOptions}
+                                isAdmin={isAdmin}
+                                onOpenReview={onOpenReview}
                             />
                         ))}
                     </div>
@@ -477,6 +499,8 @@ const MobileTeamCard: React.FC<MobileTeamCardProps> = ({
                                         onEditTask={onEditTask}
                                         channels={channels}
                                         masterOptions={masterOptions}
+                                        isAdmin={isAdmin}
+                                        onOpenReview={onOpenReview}
                                     />
                                 ))}
                             </motion.div>
@@ -495,7 +519,8 @@ const MobileTeamList: React.FC<MobileTeamListProps> = ({
     onEditTask, 
     channels, 
     masterOptions, 
-    currentUser 
+    currentUser,
+    onOpenReview
 }) => {
     return (
         <div className="pb-32 space-y-1">
@@ -515,6 +540,7 @@ const MobileTeamList: React.FC<MobileTeamListProps> = ({
                     channels={channels}
                     masterOptions={masterOptions}
                     currentUser={currentUser}
+                    onOpenReview={onOpenReview}
                 />
             ))}
         </div>

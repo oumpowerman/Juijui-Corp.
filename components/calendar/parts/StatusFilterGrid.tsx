@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Pin } from 'lucide-react';
 import { MasterOption, ChipConfig } from '../../../types';
@@ -9,8 +9,8 @@ interface StatusFilterGridProps {
     tempStatuses: string[];
     toggleStatus: (key: string) => void;
     customChips?: ChipConfig[];
-    onSaveChip?: (chip: ChipConfig) => void;
-    onDeleteChip?: (id: string) => void;
+    onSaveChip?: (chip: ChipConfig) => void | Promise<boolean>;
+    onDeleteChip?: (id: string) => void | Promise<boolean>;
     onNotifyPin?: (label: string, isPin: boolean) => void;
 }
 
@@ -23,6 +23,7 @@ const StatusFilterGrid: React.FC<StatusFilterGridProps> = ({
     onDeleteChip,
     onNotifyPin
 }) => {
+    const [pendingPinKey, setPendingPinKey] = useState<string | null>(null);
     if (statusOptions.length === 0) {
         return (
             <div className="py-16 text-center text-stone-400 font-medium">
@@ -89,26 +90,39 @@ const StatusFilterGrid: React.FC<StatusFilterGridProps> = ({
                             {onSaveChip && onDeleteChip && (
                                 <button
                                     type="button"
-                                    onClick={(e) => {
+                                    disabled={pendingPinKey === option.key}
+                                    onClick={async (e) => {
                                         e.stopPropagation();
-                                        const existing = customChips.find(c => c.type === 'STATUS' && c.value === option.key);
-                                        if (existing) {
-                                            onDeleteChip(existing.id);
-                                            onNotifyPin?.(option.label, false);
-                                        } else {
-                                            onSaveChip({
-                                                id: `chip_sts_${option.key}`,
-                                                label: option.label,
-                                                type: 'STATUS',
-                                                value: option.key,
-                                                colorTheme: color,
-                                                scope: 'CONTENT',
-                                                mode: 'INCLUDE'
-                                            });
-                                            onNotifyPin?.(option.label, true);
+                                        if (pendingPinKey === option.key) return;
+                                        setPendingPinKey(option.key);
+                                        try {
+                                            const existing = customChips.find(
+                                                c => c.type === 'STATUS' && c.value === option.key && (c.scope || 'CONTENT') === 'CONTENT'
+                                            );
+                                            if (existing) {
+                                                const ok = await onDeleteChip(existing.id);
+                                                if (ok !== false) {
+                                                    onNotifyPin?.(option.label, false);
+                                                }
+                                            } else {
+                                                const ok = await onSaveChip({
+                                                    id: `chip_sts_${option.key}`,
+                                                    label: option.label,
+                                                    type: 'STATUS',
+                                                    value: option.key,
+                                                    colorTheme: color,
+                                                    scope: 'CONTENT',
+                                                    mode: 'INCLUDE'
+                                                });
+                                                if (ok !== false) {
+                                                    onNotifyPin?.(option.label, true);
+                                                }
+                                            }
+                                        } finally {
+                                            setPendingPinKey(null);
                                         }
                                     }}
-                                    className={`absolute bottom-0 right-0 p-1.5 rounded-lg border transition-all duration-200 active:scale-75 hover:scale-110 cursor-pointer ${
+                                    className={`absolute bottom-0 right-0 p-1.5 rounded-lg border transition-all duration-200 active:scale-75 hover:scale-110 cursor-pointer disabled:opacity-50 disabled:cursor-wait ${
                                         isPinned 
                                             ? 'bg-amber-100 border-amber-300 text-amber-600 shadow-sm ring-2 ring-amber-400/20' 
                                             : 'bg-white border-stone-200 text-stone-400 hover:text-amber-500 hover:bg-amber-50 hover:border-amber-200'

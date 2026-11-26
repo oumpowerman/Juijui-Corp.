@@ -314,6 +314,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
               filters.clearChannelFilter();
             }}
             customChips={customChips || []}
+            onSaveChip={saveChip}
             onDeleteChip={deleteChip}
             channels={channels}
             onManageFilters={() => filters.setIsCosmicFilterOpen(true)}

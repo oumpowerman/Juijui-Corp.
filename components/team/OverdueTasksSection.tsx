@@ -4,19 +4,25 @@ import { AlertTriangle, ChevronDown, ChevronUp, Clock, User as UserIcon, ArrowUp
 import { Task, User, Channel } from '../../types';
 import { differenceInCalendarDays, format } from 'date-fns';
 import { th } from 'date-fns/locale';
+import { isTaskPendingReview } from '../../config/status';
+import PendingReviewBadge from './PendingReviewBadge';
 
 interface OverdueTasksSectionProps {
     overdueTasks: Task[];
     users: User[];
     channels: Channel[];
     onEditTask: (task: Task) => void;
+    isAdmin?: boolean;
+    onOpenReview?: (taskId: string) => void;
 }
 
 export const OverdueTasksSection: React.FC<OverdueTasksSectionProps> = ({
     overdueTasks,
     users,
     channels,
-    onEditTask
+    onEditTask,
+    isAdmin = false,
+    onOpenReview
 }) => {
     const [isCollapsed, setIsCollapsed] = useState(true);
 
@@ -190,10 +196,21 @@ export const OverdueTasksSection: React.FC<OverdueTasksSectionProps> = ({
                                                 </span>
                                             </div>
 
-                                            {/* Severity Indicators small text */}
-                                            <span className={`text-[9.5px] font-bold tracking-wider uppercase mt-1 self-start ${config.textAccent}`}>
-                                                {config.levelLabel}
-                                            </span>
+                                            {/* Severity & Pending Review Indicators */}
+                                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                                <span className={`text-[9.5px] font-bold tracking-wider uppercase ${config.textAccent}`}>
+                                                    {config.levelLabel}
+                                                </span>
+                                                {isTaskPendingReview(task) && (
+                                                    <PendingReviewBadge
+                                                        taskId={task.id}
+                                                        isAdmin={isAdmin}
+                                                        onOpenReview={onOpenReview}
+                                                        label={isAdmin ? 'ส่งตรวจแล้ว · ตรวจด่วน' : 'รอตรวจแล้ว'}
+                                                        compact={false}
+                                                    />
+                                                )}
+                                            </div>
 
                                             {/* Task Title */}
                                             <h3 className="font-bold text-slate-800 text-sm md:text-base leading-snug tracking-tight line-clamp-2 group-hover:text-rose-950 transition-colors pt-0.5">

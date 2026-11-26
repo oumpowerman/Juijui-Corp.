@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Pin, Layers, Tv, CheckCheck } from 'lucide-react';
 import { Channel } from '../../../types';
@@ -10,8 +10,8 @@ interface ChannelFilterGridProps {
     tempChannelIds: string[];
     toggleChannel: (id: string) => void;
     customChips?: ChipConfig[];
-    onSaveChip?: (chip: ChipConfig) => void;
-    onDeleteChip?: (id: string) => void;
+    onSaveChip?: (chip: ChipConfig) => void | Promise<boolean>;
+    onDeleteChip?: (id: string) => void | Promise<boolean>;
     onNotifyPin?: (label: string, isPin: boolean) => void;
 }
 
@@ -24,6 +24,7 @@ const ChannelFilterGrid: React.FC<ChannelFilterGridProps> = ({
     onDeleteChip,
     onNotifyPin
 }) => {
+    const [pendingPinKey, setPendingPinKey] = useState<string | null>(null);
     // 1. Group channels automatically by group_name with fallback to Ungrouped
     const channelGroups = useMemo(() => {
         const map = new Map<string, Channel[]>();
@@ -202,26 +203,39 @@ const ChannelFilterGrid: React.FC<ChannelFilterGridProps> = ({
                                         {onSaveChip && onDeleteChip && (
                                             <button
                                                 type="button"
-                                                onClick={(e) => {
+                                                disabled={pendingPinKey === channel.id}
+                                                onClick={async (e) => {
                                                     e.stopPropagation();
-                                                    const existing = customChips.find(c => c.type === 'CHANNEL' && c.value === channel.id);
-                                                    if (existing) {
-                                                        onDeleteChip(existing.id);
-                                                        onNotifyPin?.(channel.name, false);
-                                                    } else {
-                                                        onSaveChip({
-                                                            id: `chip_ch_${channel.id}`,
-                                                            label: channel.name,
-                                                            type: 'CHANNEL',
-                                                            value: channel.id,
-                                                            colorTheme: channelColor,
-                                                            scope: 'CONTENT',
-                                                            mode: 'INCLUDE'
-                                                        });
-                                                        onNotifyPin?.(channel.name, true);
+                                                    if (pendingPinKey === channel.id) return;
+                                                    setPendingPinKey(channel.id);
+                                                    try {
+                                                        const existing = customChips.find(
+                                                            c => c.type === 'CHANNEL' && c.value === channel.id && (c.scope || 'CONTENT') === 'CONTENT'
+                                                        );
+                                                        if (existing) {
+                                                            const ok = await onDeleteChip(existing.id);
+                                                            if (ok !== false) {
+                                                                onNotifyPin?.(channel.name, false);
+                                                            }
+                                                        } else {
+                                                            const ok = await onSaveChip({
+                                                                id: `chip_ch_${channel.id}`,
+                                                                label: channel.name,
+                                                                type: 'CHANNEL',
+                                                                value: channel.id,
+                                                                colorTheme: channelColor,
+                                                                scope: 'CONTENT',
+                                                                mode: 'INCLUDE'
+                                                            });
+                                                            if (ok !== false) {
+                                                                onNotifyPin?.(channel.name, true);
+                                                            }
+                                                        }
+                                                    } finally {
+                                                        setPendingPinKey(null);
                                                     }
                                                 }}
-                                                className={`absolute bottom-3.5 right-3.5 p-1.5 rounded-lg border transition-all duration-200 active:scale-75 hover:scale-110 cursor-pointer ${
+                                                className={`absolute bottom-3.5 right-3.5 p-1.5 rounded-lg border transition-all duration-200 active:scale-75 hover:scale-110 cursor-pointer disabled:opacity-50 disabled:cursor-wait ${
                                                     isPinned
                                                         ? 'bg-amber-100 border-amber-300 text-amber-600 shadow-sm ring-2 ring-amber-400/20'
                                                         : 'bg-white border-stone-200 text-stone-400 hover:text-amber-500 hover:bg-amber-50 hover:border-amber-200'

@@ -2,7 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
     Inbox, Package, Eye, Wrench, Check, Plus, X, Ban, Orbit, Sparkles, SlidersHorizontal,
-    Users, UserCheck, Flame, Clock, ListTodo, Zap, CheckCircle2
+    Users, UserCheck, Flame, Clock, ListTodo, Zap, CheckCircle2, Pin, RotateCcw
 } from 'lucide-react';
 import NotificationBellBtn from '../NotificationBellBtn';
 import { COLOR_THEMES } from '../../constants';
@@ -28,7 +28,8 @@ interface CalendarSecondaryHeaderProps {
     onManageFilters: () => void;
     onOpenCosmicFilter: () => void;
     activeFiltersCount?: number;
-    onDeleteChip?: (id: string) => void;
+    onSaveChip?: (chip: ChipConfig) => void | Promise<boolean>;
+    onDeleteChip?: (id: string) => void | Promise<boolean>;
     
     // Filters logic (TASK Mode)
     tasks?: Task[];
@@ -66,6 +67,7 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
     currentUser,
     activeChipIds, toggleChip, onClearAll, customChips, channels, users = [], onManageFilters, onOpenCosmicFilter,
     activeFiltersCount = 0,
+    onSaveChip,
     onDeleteChip,
     tasks = [],
     taskAssigneeScope = 'ONLY_ME',
@@ -84,6 +86,46 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
     isExpanded = false
 }) => {
     const [isViewMenuOpen, setIsViewMenuOpen] = React.useState(false);
+    const [isEditPinsMode, setIsEditPinsMode] = React.useState(false);
+    const [recentlyRemovedChip, setRecentlyRemovedChip] = React.useState<ChipConfig | null>(null);
+    const undoTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    // Reset edit-pins mode when toolbar hides or viewMode switches
+    React.useEffect(() => {
+        if (!show) {
+            setIsEditPinsMode(false);
+        }
+    }, [show]);
+
+    React.useEffect(() => {
+        setIsEditPinsMode(false);
+    }, [viewMode]);
+
+    React.useEffect(() => {
+        return () => {
+            if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+        };
+    }, []);
+
+    const handleUnpinChip = React.useCallback(async (chip: ChipConfig) => {
+        if (!onDeleteChip) return;
+        const result = await onDeleteChip(chip.id);
+        if (result !== false) {
+            if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+            setRecentlyRemovedChip(chip);
+            undoTimerRef.current = setTimeout(() => {
+                setRecentlyRemovedChip(null);
+            }, 5000);
+        }
+    }, [onDeleteChip]);
+
+    const handleUndoUnpin = React.useCallback(async () => {
+        if (!recentlyRemovedChip || !onSaveChip) return;
+        const target = recentlyRemovedChip;
+        if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+        setRecentlyRemovedChip(null);
+        await onSaveChip(target);
+    }, [recentlyRemovedChip, onSaveChip]);
 
     // Calculate pending/active tasks per user for Task Mode badges
     const userTaskCounts = React.useMemo(() => {
@@ -97,6 +139,16 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
         });
         return counts;
     }, [tasks]);
+
+    // Scope-isolated chips for active viewMode
+    const pinnedAssigneeChips = React.useMemo(
+        () => (customChips || []).filter(c => c.type === 'ASSIGNEE' && (!c.scope || c.scope === 'TASK')),
+        [customChips]
+    );
+    const scopedCustomChips = React.useMemo(
+        () => (customChips || []).filter(c => (c.scope || 'CONTENT') === viewMode),
+        [customChips, viewMode]
+    );
 
     return (
         <AnimatePresence>
@@ -121,8 +173,8 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                             
                             {/* --- FILTERS SECTION --- */}
-                            <div className="flex items-center gap-3 overflow-hidden flex-1">
-                                <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide py-1 mask-fade-right flex-1">
+                            <div className="flex items-center gap-3 overflow-hidden flex-1 min-w-0">
+                                <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide py-2 mask-fade-right flex-1 min-w-0">
                                     
                                     {/* ========================================================================= */}
                                     {/* MODE 1: TASK MODE FILTERS (Member Avatars & Workload Quick Chips) */}
@@ -168,16 +220,15 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                                                 )}
                                             </button>
 
-                                            {/* Pinned Team Member Chips (Strictly only pinned users) */}
+                                            {/* Pinned Team Member Chips (Strictly TASK-scoped assignee chips) */}
                                             {(() => {
-                                                const pinnedAssigneeChips = (customChips || []).filter(c => c.type === 'ASSIGNEE');
-                                                const displayedUsers = pinnedAssigneeChips
-                                                    .map(c => users.find(u => u.id === c.value))
-                                                    .filter(Boolean) as User[];
+                                                const displayedEntries = pinnedAssigneeChips
+                                                    .map(chip => ({ chip, user: users.find(u => u.id === chip.value) }))
+                                                    .filter((entry): entry is { chip: ChipConfig; user: User } => Boolean(entry.user));
 
                                                 return (
                                                     <>
-                                                        {displayedUsers.map(user => {
+                                                        {displayedEntries.map(({ chip, user }) => {
                                                             const isCurrent = currentUser?.id === user.id;
                                                             const isSelected = taskAssigneeScope === user.id || (isCurrent && taskAssigneeScope === 'ONLY_ME');
                                                             const userTheme = getUserPastelTheme(user.id);
@@ -185,9 +236,11 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                                                             const displayName = user.nickname || user.name.split(' ')[0];
 
                                                             return (
-                                                                <div key={user.id} className="relative group/userchip shrink-0">
+                                                                <div key={chip.id} className="relative shrink-0">
                                                                     <button
+                                                                        type="button"
                                                                         onClick={() => {
+                                                                            if (isEditPinsMode) return;
                                                                             if (onTaskAssigneeScopeChange) {
                                                                                 if (isSelected && taskAssigneeScope !== 'ALL') {
                                                                                     onTaskAssigneeScopeChange('ALL');
@@ -197,10 +250,12 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                                                                             }
                                                                         }}
                                                                         className={`
-                                                                            group pl-1.5 pr-3 py-1 rounded-full text-[10px] font-black transition-all duration-200 whitespace-nowrap flex items-center gap-2 active:scale-95 border
-                                                                            ${isSelected
-                                                                                ? 'bg-white shadow-md ring-2 ring-offset-1 ring-indigo-500/80 border-indigo-300 text-indigo-900'
-                                                                                : 'bg-white/80 hover:bg-white text-stone-600 border-stone-200 hover:border-stone-300 shadow-2xs'}
+                                                                            group pl-1.5 pr-3 py-1 rounded-full text-[10px] font-bold transition-all duration-200 whitespace-nowrap flex items-center gap-2 border
+                                                                            ${isEditPinsMode
+                                                                                ? 'bg-amber-50/80 border-amber-300 text-stone-700 cursor-default'
+                                                                                : isSelected
+                                                                                    ? 'bg-white shadow-md ring-2 ring-offset-1 ring-indigo-500/80 border-indigo-300 text-indigo-900 active:scale-95'
+                                                                                    : 'bg-white/80 hover:bg-white text-stone-600 border-stone-200 hover:border-stone-300 shadow-2xs active:scale-95'}
                                                                         `}
                                                                         title={`${user.name} (${user.position || 'สมาชิกทีม'})`}
                                                                     >
@@ -227,7 +282,7 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                                                                             )}
 
                                                                             {/* Selected check ring indicator */}
-                                                                            {isSelected && (
+                                                                            {isSelected && !isEditPinsMode && (
                                                                                 <div className="absolute -top-1 -right-1 bg-indigo-600 text-white rounded-full p-0.5 shadow-2xs border border-white">
                                                                                     <Check className="w-2 h-2 stroke-[4px]" />
                                                                                 </div>
@@ -242,7 +297,7 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                                                                         {/* Task Count Mini Badge */}
                                                                         {pendingCount > 0 && (
                                                                             <span 
-                                                                                className={`text-[9px] font-black px-1.5 py-0.2 rounded-full transition-colors ${
+                                                                                className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full transition-colors ${
                                                                                     isSelected 
                                                                                         ? 'bg-indigo-600 text-white' 
                                                                                         : 'bg-stone-100 text-stone-600 group-hover:bg-indigo-50 group-hover:text-indigo-600'
@@ -253,16 +308,15 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                                                                         )}
                                                                     </button>
 
-                                                                    {/* Quick Unpin Action */}
-                                                                    {onDeleteChip && (
+                                                                    {/* Explicit Unpin Action (Visible only in Edit Pins mode to prevent accidental removal) */}
+                                                                    {isEditPinsMode && onDeleteChip && (
                                                                         <button
                                                                             type="button"
                                                                             onClick={(e) => {
                                                                                 e.stopPropagation();
-                                                                                const chip = pinnedAssigneeChips.find(c => c.value === user.id);
-                                                                                if (chip) onDeleteChip(chip.id);
+                                                                                handleUnpinChip(chip);
                                                                             }}
-                                                                            className="absolute -top-1 -right-1 z-20 w-4 h-4 rounded-full bg-stone-800 hover:bg-rose-500 text-white flex items-center justify-center opacity-0 group-hover/userchip:opacity-100 transition-opacity duration-150 shadow-sm cursor-pointer"
+                                                                            className="absolute -top-1.5 -right-1.5 z-20 w-5 h-5 rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center shadow-md border-2 border-white cursor-pointer active:scale-90 transition-transform"
                                                                             title={`ถอนการปักหมุด ${displayName}`}
                                                                             aria-label={`ถอนการปักหมุด ${displayName}`}
                                                                         >
@@ -275,6 +329,7 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
 
                                                         {/* Quick Pin / Manage Button */}
                                                         <button
+                                                            type="button"
                                                             onClick={onOpenCosmicFilter || onManageFilters}
                                                             className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl text-[10px] font-bold text-stone-400 hover:text-stone-700 bg-stone-100/70 hover:bg-stone-200/80 border border-dashed border-stone-300 transition-all shrink-0 active:scale-95"
                                                             title="เปิดหน้าต่างเพื่อเลือกปักหมุดสมาชิก (Pin to Bar)"
@@ -282,37 +337,57 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                                                             <Plus className="w-3 h-3 text-stone-400" />
                                                             <span>ปักหมุดสมาชิก</span>
                                                         </button>
+
+                                                        {/* Explicit Edit Pins Toggle */}
+                                                        {displayedEntries.length > 0 && onDeleteChip && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setIsEditPinsMode(prev => !prev)}
+                                                                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-2xl text-[10px] font-semibold border transition-all shrink-0 active:scale-95 ${
+                                                                    isEditPinsMode
+                                                                        ? 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100'
+                                                                        : 'bg-white/80 text-stone-500 border-stone-200 hover:text-stone-700 hover:bg-stone-50'
+                                                                }`}
+                                                                title={isEditPinsMode ? 'ออกจากโหมดจัดการหมุด' : 'จัดการหรือถอนหมุด'}
+                                                            >
+                                                                <Pin className="w-3 h-3" />
+                                                                <span>{isEditPinsMode ? 'เสร็จสิ้น' : 'จัดหมุด'}</span>
+                                                            </button>
+                                                        )}
                                                     </>
                                                 );
                                             })()}
                                         </>
                                     ) : (
                                         /* ========================================================================= */
-                                        /* MODE 2: CONTENT MODE FILTERS (Channels, Formats, Pillars, Custom Chips) */
+                                        /* MODE 2: CONTENT / PLAN MODE FILTERS (Strictly scoped to active viewMode) */
                                         /* ========================================================================= */
                                         <>
-                                            <button
-                                                onClick={() => {
-                                                    if (onClearAll) {
-                                                        onClearAll();
-                                                    } else {
-                                                        toggleChip('ALL');
-                                                    }
-                                                }}
-                                                className={`
-                                                    px-4 py-2 rounded-2xl text-[10px] font-black tracking-wider uppercase transition-all duration-300 whitespace-nowrap shrink-0 active:scale-95 border relative overflow-hidden group
-                                                    ${activeChipIds.length === 0
-                                                        ? 'bg-gradient-to-r from-indigo-500 to-violet-500 text-white border-transparent shadow-[0_4px_14px_rgba(99,102,241,0.25)] hover:shadow-[0_6px_20px_rgba(99,102,241,0.35)] hover:-translate-y-0.5' 
-                                                        : 'bg-stone-50 text-stone-500 border-stone-200 hover:bg-white hover:text-indigo-600 hover:border-indigo-300 hover:shadow-sm hover:-translate-y-0.5'}
-                                                `}
-                                            >
-                                                <span className="flex items-center gap-1.5">
-                                                    <span className={`w-1.5 h-1.5 rounded-full transition-all duration-300 ${activeChipIds.length === 0 ? 'bg-white animate-pulse' : 'bg-stone-400 group-hover:bg-indigo-500'}`} />
-                                                    ทั้งหมด
-                                                </span>
-                                            </button>
+                                            {(viewMode === 'CONTENT' || scopedCustomChips.length > 0) && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        if (onClearAll) {
+                                                            onClearAll();
+                                                        } else {
+                                                            toggleChip('ALL');
+                                                        }
+                                                    }}
+                                                    className={`
+                                                        px-4 py-2 rounded-2xl text-[10px] font-black tracking-wider uppercase transition-all duration-300 whitespace-nowrap shrink-0 active:scale-95 border relative overflow-hidden group
+                                                        ${activeChipIds.length === 0
+                                                            ? 'bg-gradient-to-r from-indigo-500 to-violet-500 text-white border-transparent shadow-[0_4px_14px_rgba(99,102,241,0.25)] hover:shadow-[0_6px_20px_rgba(99,102,241,0.35)] hover:-translate-y-0.5' 
+                                                            : 'bg-stone-50 text-stone-500 border-stone-200 hover:bg-white hover:text-indigo-600 hover:border-indigo-300 hover:shadow-sm hover:-translate-y-0.5'}
+                                                    `}
+                                                >
+                                                    <span className="flex items-center gap-1.5">
+                                                        <span className={`w-1.5 h-1.5 rounded-full transition-all duration-300 ${activeChipIds.length === 0 ? 'bg-white animate-pulse' : 'bg-stone-400 group-hover:bg-indigo-500'}`} />
+                                                        ทั้งหมด
+                                                    </span>
+                                                </button>
+                                            )}
 
-                                            {customChips.map((chip) => {
+                                            {scopedCustomChips.map((chip) => {
                                                 const theme = COLOR_THEMES.find(t => t.id === chip.colorTheme) || COLOR_THEMES[0];
                                                 const isActive = activeChipIds.includes(chip.id);
                                                 const isExclude = chip.mode === 'EXCLUDE';
@@ -355,11 +430,16 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                                                                 : `bg-white ${theme.text} border-gray-200 hover:border-${theme.id}-200 hover:-translate-y-0.5`)));
 
                                                 return (
-                                                    <div key={chip.id} className="relative group/customchip shrink-0">
+                                                    <div key={chip.id} className="relative shrink-0">
                                                         <button
-                                                            onClick={() => toggleChip(chip.id)}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                if (isEditPinsMode) return;
+                                                                toggleChip(chip.id);
+                                                            }}
                                                             className={`
-                                                                ${isLogoChip ? 'p-1' : 'px-4 py-2'} rounded-full text-[10px] font-black transition-all whitespace-nowrap shrink-0 flex items-center gap-2 active:scale-95
+                                                                ${isLogoChip ? 'p-1' : 'px-4 py-2'} rounded-full text-[10px] font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-2
+                                                                ${isEditPinsMode ? 'cursor-default ring-2 ring-amber-300/70' : 'active:scale-95'}
                                                                 ${baseClasses}
                                                                 ${!isLogoChip ? 'shadow-sm border' : ''}
                                                                 relative
@@ -388,7 +468,7 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                                                                         }}
                                                                         title={chip.label} 
                                                                     />
-                                                                    {isActive && !isExclude && (
+                                                                    {isActive && !isExclude && !isEditPinsMode && (
                                                                         <div 
                                                                             className="absolute -top-1 -right-1 bg-white rounded-full p-0.5 shadow-sm border border-gray-100"
                                                                             style={{ color: chColor }}
@@ -413,15 +493,15 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                                                             )}
                                                         </button>
 
-                                                        {/* Quick Unpin Action */}
-                                                        {onDeleteChip && (
+                                                        {/* Explicit Unpin Action (Visible only in Edit Pins mode) */}
+                                                        {isEditPinsMode && onDeleteChip && (
                                                             <button
                                                                 type="button"
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
-                                                                    onDeleteChip(chip.id);
+                                                                    handleUnpinChip(chip);
                                                                 }}
-                                                                className="absolute -top-1 -right-1 z-20 w-4 h-4 rounded-full bg-stone-800 hover:bg-rose-500 text-white flex items-center justify-center opacity-0 group-hover/customchip:opacity-100 transition-opacity duration-150 shadow-sm cursor-pointer"
+                                                                className="absolute -top-1.5 -right-1.5 z-20 w-5 h-5 rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center shadow-md border-2 border-white cursor-pointer active:scale-90 transition-transform"
                                                                 title={`ถอนการปักหมุด ${chip.label}`}
                                                                 aria-label={`ถอนการปักหมุด ${chip.label}`}
                                                             >
@@ -431,8 +511,62 @@ const CalendarSecondaryHeader: React.FC<CalendarSecondaryHeaderProps> = ({
                                                     </div>
                                                 );
                                             })}
+
+                                            {/* Explicit Edit Pins Toggle */}
+                                            {scopedCustomChips.length > 0 && onDeleteChip && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setIsEditPinsMode(prev => !prev)}
+                                                    className={`flex items-center gap-1 px-2.5 py-1.5 rounded-2xl text-[10px] font-semibold border transition-all shrink-0 active:scale-95 ${
+                                                        isEditPinsMode
+                                                            ? 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100'
+                                                            : 'bg-white/80 text-stone-500 border-stone-200 hover:text-stone-700 hover:bg-stone-50'
+                                                    }`}
+                                                    title={isEditPinsMode ? 'ออกจากโหมดจัดการหมุด' : 'จัดการหรือถอนหมุด'}
+                                                >
+                                                    <Pin className="w-3 h-3" />
+                                                    <span>{isEditPinsMode ? 'เสร็จสิ้น' : 'จัดหมุด'}</span>
+                                                </button>
+                                            )}
                                         </>
                                     )}
+
+                                    {/* 5-second Inline Undo Unpin Banner */}
+                                    <AnimatePresence>
+                                        {recentlyRemovedChip && (
+                                            <motion.div
+                                                initial={{ opacity: 0, scale: 0.92, x: -6 }}
+                                                animate={{ opacity: 1, scale: 1, x: 0 }}
+                                                exit={{ opacity: 0, scale: 0.92, x: -6 }}
+                                                className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-stone-800 text-stone-100 text-[10px] font-semibold shadow-sm shrink-0"
+                                            >
+                                                <span className="truncate max-w-[140px]">
+                                                    ถอนหมุด "{recentlyRemovedChip.label}" แล้ว
+                                                </span>
+                                                {onSaveChip && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleUndoUnpin}
+                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-900 font-bold cursor-pointer"
+                                                    >
+                                                        <RotateCcw className="w-2.5 h-2.5" />
+                                                        <span>เลิกทำ</span>
+                                                    </button>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+                                                        setRecentlyRemovedChip(null);
+                                                    }}
+                                                    className="text-stone-400 hover:text-white cursor-pointer"
+                                                    aria-label="ปิดการแจ้งเตือนเลิกทำ"
+                                                >
+                                                    <X className="w-3 h-3" />
+                                                </button>
+                                            </motion.div>
+                                        )}
+                                    </AnimatePresence>
 
                                     {/* Advanced Cosmic Unified Filter Modal Button (Only in CONTENT mode) */}
                                     {viewMode === 'CONTENT' && (

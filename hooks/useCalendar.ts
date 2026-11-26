@@ -1,17 +1,19 @@
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { addMonths, endOfMonth, endOfWeek, isSameDay } from 'date-fns';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { addMonths, addDays, differenceInCalendarDays, endOfMonth, endOfWeek, isSameDay } from 'date-fns';
 import { supabase } from '../lib/supabase';
+import { getActiveOrgIdSync } from '../lib/tenantStorage';
+import { useToast } from '../context/ToastContext';
 import { Task, ChipConfig, FilterType } from '../types';
-import { DEFAULT_CHIPS } from '../constants';
 
 interface UseCalendarProps {
     tasks: Task[];
     userId?: string;
     onMoveTask: (task: Task) => void;
+    onDuplicateTask?: (sourceTask: Task, startDate: Date, endDate: Date) => void;
 }
 
-export const useCalendar = ({ tasks, userId, onMoveTask }: UseCalendarProps) => {
+export const useCalendar = ({ tasks, userId, onMoveTask, onDuplicateTask }: UseCalendarProps) => {
     // --- Navigation State ---
     const [currentDate, setCurrentDate] = useState(new Date());
     const [isExpanded, setIsExpanded] = useState(false);
@@ -43,61 +45,118 @@ export const useCalendar = ({ tasks, userId, onMoveTask }: UseCalendarProps) => 
     
     const [customChips, setCustomChips] = useState<ChipConfig[]>([]);
 
-    const [showFilters, setShowFilters] = useState(false);
+    const { showToast } = useToast();
+    const [activeOrgId, setActiveOrgId] = useState<string>(() => getActiveOrgIdSync());
+    const hasOrgIdColumnRef = useRef<boolean>(true);
+    const customChipsRef = useRef<ChipConfig[]>([]);
+
+    const getShowFiltersStorageKey = useCallback((uid?: string) => {
+        return uid ? `calendar_show_filters_${uid}` : 'calendar_show_filters';
+    }, []);
+
+    const [showFilters, setShowFilters] = useState<boolean>(() => {
+        try {
+            const key = userId ? `calendar_show_filters_${userId}` : 'calendar_show_filters';
+            const saved = localStorage.getItem(key) ?? localStorage.getItem('calendar_show_filters');
+            return saved === 'true';
+        } catch {
+            return false;
+        }
+    });
+
+    // Re-sync persisted toolbar visibility if userId resolves after initial mount
+    useEffect(() => {
+        if (!userId) return;
+        try {
+            const saved = localStorage.getItem(getShowFiltersStorageKey(userId));
+            if (saved !== null) {
+                setShowFilters(saved === 'true');
+            }
+        } catch {}
+    }, [userId, getShowFiltersStorageKey]);
+
     const [dragOverDate, setDragOverDate] = useState<Date | null>(null);
     const [isManageModalOpen, setIsManageModalOpen] = useState(false);
+
+    useEffect(() => {
+        customChipsRef.current = customChips;
+    }, [customChips]);
+
+    // Listen to workspace switches so pinned filters stay isolated per organization
+    useEffect(() => {
+        const handleWorkspaceSwitch = (e: Event) => {
+            const customEvent = e as CustomEvent<{ orgId?: string }>;
+            const nextOrgId = customEvent.detail?.orgId || getActiveOrgIdSync();
+            setActiveOrgId(nextOrgId);
+            setActiveChipIds([]);
+            setCustomChips([]);
+        };
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
+    }, []);
+
+    const buildScopedChipId = useCallback((rawId: string, uid: string, orgId: string): string => {
+        const suffix = `_${uid}_${orgId}`;
+        if (rawId.endsWith(suffix)) return rawId;
+        // Strip legacy trailing userId suffix if present before appending full userId+orgId scope
+        const withoutUser = rawId.endsWith(`_${uid}`) ? rawId.slice(0, -(`_${uid}`.length)) : rawId;
+        return `${withoutUser}${suffix}`;
+    }, []);
+
+    const isChipForActiveOrg = useCallback((row: Record<string, unknown>, orgId: string, uid: string): boolean => {
+        if (typeof row.org_id === 'string' && row.org_id.length > 0) {
+            return row.org_id === orgId;
+        }
+        const rowId = typeof row.id === 'string' ? row.id : '';
+        const userToken = `_${uid}_`;
+        const idx = rowId.lastIndexOf(userToken);
+        if (idx !== -1) {
+            const embeddedOrgId = rowId.slice(idx + userToken.length);
+            return embeddedOrgId === orgId;
+        }
+        // Legacy rows without org scope stay visible until replaced or removed
+        return true;
+    }, []);
 
     // --- Fetch Custom Chips from DB ---
     const fetchCustomChips = useCallback(async () => {
         if (!userId) return;
+        const currentOrgId = activeOrgId || getActiveOrgIdSync();
+
         try {
-            // 1. Fetch existing filters
-            const { data, error } = await supabase
+            let query = supabase
                 .from('smart_filters')
                 .select('*')
-                .eq('user_id', userId)
-                .order('created_at', { ascending: true });
+                .eq('user_id', userId);
+
+            if (hasOrgIdColumnRef.current && currentOrgId) {
+                query = query.eq('org_id', currentOrgId);
+            }
+
+            let { data, error } = await query.order('created_at', { ascending: true });
+
+            // Graceful fallback if smart_filters.org_id column hasn't been migrated yet
+            if (error && (error.code === '42703' || error.code === 'PGRST204' || error.message?.includes('org_id'))) {
+                hasOrgIdColumnRef.current = false;
+                const fallback = await supabase
+                    .from('smart_filters')
+                    .select('*')
+                    .eq('user_id', userId)
+                    .order('created_at', { ascending: true });
+                data = fallback.data;
+                error = fallback.error;
+            }
 
             if (error) throw error;
-            
-            // 2. If NO filters exist, SEED the default ones into DB
-            /*
-            if (data && data.length === 0) {
-                const seedData = DEFAULT_CHIPS.map(chip => ({
-                    id: `${chip.id}_${userId}`, // Suffix with userId to ensure global uniqueness
-                    user_id: userId,
-                    label: chip.label,
-                    type: chip.type,
-                    value: chip.value,
-                    color_theme: chip.colorTheme,
-                    scope: chip.scope || 'CONTENT',
-                    mode: chip.mode || 'INCLUDE'
-                }));
 
-                // Use upsert to handle potential race conditions during initial seeding
-                const { error: seedError } = await supabase
-                    .from('smart_filters')
-                    .upsert(seedData, { onConflict: 'id' });
-
-                if (seedError) throw seedError;
-
-                // Set state to default chips with user-specific IDs
-                const chipsWithUserIds = DEFAULT_CHIPS.map(chip => ({
-                    ...chip,
-                    id: `${chip.id}_${userId}`
-                }));
-                setCustomChips(chipsWithUserIds);
-                return;
-            }
-            */
-            if (data && data.length === 0) {
+            if (!data || data.length === 0) {
                 setCustomChips([]);
                 return;
             }
 
-            // 3. If filters exist, use them as the Source of Truth
-            if (data) {
-                const dbChips: ChipConfig[] = data.map(d => ({
+            const dbChips: ChipConfig[] = data
+                .filter((d) => isChipForActiveOrg(d as Record<string, unknown>, currentOrgId, userId))
+                .map((d) => ({
                     id: d.id,
                     label: d.label,
                     type: d.type as FilterType,
@@ -107,12 +166,11 @@ export const useCalendar = ({ tasks, userId, onMoveTask }: UseCalendarProps) => 
                     mode: d.mode
                 }));
 
-                setCustomChips(dbChips);
-            }
+            setCustomChips(dbChips);
         } catch (err) {
-            console.error('Failed to fetch/seed smart filters:', err);
+            console.error('Failed to fetch smart filters:', err);
         }
-    }, [userId]);
+    }, [userId, activeOrgId, isChipForActiveOrg]);
 
     useEffect(() => {
         fetchCustomChips();
@@ -122,7 +180,16 @@ export const useCalendar = ({ tasks, userId, onMoveTask }: UseCalendarProps) => 
         setActiveChipIds([]);
     }, [viewMode]);
 
-    const toggleFilters = useCallback(() => setShowFilters(prev => !prev), []);
+    const toggleFilters = useCallback(() => {
+        setShowFilters((prev) => {
+            const next = !prev;
+            try {
+                localStorage.setItem(getShowFiltersStorageKey(userId), String(next));
+                localStorage.setItem('calendar_show_filters', String(next));
+            } catch {}
+            return next;
+        });
+    }, [userId, getShowFiltersStorageKey]);
 
     const nextMonth = useCallback(() => setCurrentDate(prev => addMonths(prev, 1)), []);
     const prevMonth = useCallback(() => setCurrentDate(prev => addMonths(prev, -1)), []);
@@ -317,57 +384,126 @@ export const useCalendar = ({ tasks, userId, onMoveTask }: UseCalendarProps) => 
         });
     }, [tasks, viewMode, showPlanOverlay, userId]);
 
-    const saveChip = async (chip: ChipConfig) => {
-        if (!userId) return;
+    const saveChip = useCallback(async (chip: ChipConfig): Promise<boolean> => {
+        if (!userId) return false;
+        const currentOrgId = activeOrgId || getActiveOrgIdSync();
 
-        // Optimistic Update
-        setCustomChips(prev => {
+        // Reuse existing chip ID if user already has a matching pin (e.g., legacy ID), otherwise scope by userId + orgId
+        const previousChips = Array.isArray(customChipsRef.current) ? customChipsRef.current : [];
+        const existingMatch = previousChips.find(
+            (c) =>
+                c.id === chip.id ||
+                (c.type === chip.type &&
+                    c.value === chip.value &&
+                    (c.scope || 'CONTENT') === (chip.scope || 'CONTENT'))
+        );
+
+        const scopedId = existingMatch
+            ? existingMatch.id
+            : buildScopedChipId(chip.id, userId, currentOrgId);
+
+        const scopedChip: ChipConfig = {
+            ...chip,
+            id: scopedId,
+            scope: chip.scope || 'CONTENT',
+            mode: chip.mode || 'INCLUDE'
+        };
+
+        // Optimistic update
+        setCustomChips((prev) => {
             const current = Array.isArray(prev) ? prev : [];
-            if (current.find(c => c.id === chip.id)) {
-                return current.map(c => c.id === chip.id ? chip : c);
-            } else {
-                return [...current, chip];
+            if (current.some((c) => c.id === scopedChip.id)) {
+                return current.map((c) => (c.id === scopedChip.id ? scopedChip : c));
             }
+            return [...current, scopedChip];
         });
 
         try {
-            const { error } = await supabase
+            const basePayload = {
+                id: scopedChip.id,
+                user_id: userId,
+                label: scopedChip.label,
+                type: scopedChip.type,
+                value: scopedChip.value,
+                color_theme: scopedChip.colorTheme,
+                scope: scopedChip.scope || 'CONTENT',
+                mode: scopedChip.mode || 'INCLUDE',
+                updated_at: new Date().toISOString()
+            };
+
+            const payloadWithOrg = hasOrgIdColumnRef.current && currentOrgId
+                ? { ...basePayload, org_id: currentOrgId }
+                : basePayload;
+
+            let { error } = await supabase
                 .from('smart_filters')
-                .upsert({
-                    id: chip.id,
-                    user_id: userId,
-                    label: chip.label,
-                    type: chip.type,
-                    value: chip.value,
-                    color_theme: chip.colorTheme,
-                    scope: chip.scope || 'CONTENT',
-                    mode: chip.mode || 'INCLUDE',
-                    updated_at: new Date().toISOString()
-                });
+                .upsert(payloadWithOrg, { onConflict: 'id' })
+                .select('id')
+                .single();
+
+            if (error && (error.code === '42703' || error.code === 'PGRST204' || error.message?.includes('org_id'))) {
+                hasOrgIdColumnRef.current = false;
+                const fallback = await supabase
+                    .from('smart_filters')
+                    .upsert(basePayload, { onConflict: 'id' })
+                    .select('id')
+                    .single();
+                error = fallback.error;
+            }
+
             if (error) throw error;
+            return true;
         } catch (err) {
             console.error('Failed to save smart filter:', err);
+            setCustomChips(previousChips);
+            showToast(`ไม่สามารถบันทึกการปักหมุด "${chip.label}" ได้ กรุณาลองใหม่`, 'error');
+            return false;
         }
-    };
+    }, [userId, activeOrgId, buildScopedChipId, showToast]);
 
-    const deleteChip = async (id: string) => {
-        if (!userId) return;
+    const deleteChip = useCallback(async (id: string): Promise<boolean> => {
+        if (!userId) return false;
+        const currentOrgId = activeOrgId || getActiveOrgIdSync();
+        const previousChips = Array.isArray(customChipsRef.current) ? customChipsRef.current : [];
+        const previousActiveIds = [...activeChipIds];
 
-        // Optimistic Update
-        setCustomChips(prev => (Array.isArray(prev) ? prev : []).filter(c => c.id !== id));
-        setActiveChipIds(prev => prev.filter(cId => cId !== id));
+        // Optimistic update
+        setCustomChips((prev) => (Array.isArray(prev) ? prev : []).filter((c) => c.id !== id));
+        setActiveChipIds((prev) => prev.filter((cId) => cId !== id));
 
         try {
-            const { error } = await supabase
+            let query = supabase
                 .from('smart_filters')
                 .delete()
                 .eq('id', id)
                 .eq('user_id', userId);
+
+            if (hasOrgIdColumnRef.current && currentOrgId) {
+                query = query.eq('org_id', currentOrgId);
+            }
+
+            let { error } = await query;
+
+            if (error && (error.code === '42703' || error.code === 'PGRST204' || error.message?.includes('org_id'))) {
+                hasOrgIdColumnRef.current = false;
+                const fallback = await supabase
+                    .from('smart_filters')
+                    .delete()
+                    .eq('id', id)
+                    .eq('user_id', userId);
+                error = fallback.error;
+            }
+
             if (error) throw error;
+            return true;
         } catch (err) {
             console.error('Failed to delete smart filter:', err);
+            setCustomChips(previousChips);
+            setActiveChipIds(previousActiveIds);
+            showToast('ไม่สามารถถอนการปักหมุดได้ กรุณาลองใหม่', 'error');
+            return false;
         }
-    };
+    }, [userId, activeOrgId, activeChipIds, showToast]);
 
     const toggleChip = (id: string) => {
         if (id === 'ALL') {
@@ -379,10 +515,13 @@ export const useCalendar = ({ tasks, userId, onMoveTask }: UseCalendarProps) => 
         }
     };
 
+    const isAltDraggingRef = useRef<boolean>(false);
+
     // --- Global dragend listener to completely clear stuck drag highlights ---
     useEffect(() => {
         const handleGlobalDragEnd = () => {
             setDragOverDate(null);
+            isAltDraggingRef.current = false;
         };
         window.addEventListener('dragend', handleGlobalDragEnd);
         return () => {
@@ -393,7 +532,8 @@ export const useCalendar = ({ tasks, userId, onMoveTask }: UseCalendarProps) => 
     // Memoize Drag Handlers
     const handleDragStart = useCallback((e: React.DragEvent, taskId: string) => {
         e.dataTransfer.setData("taskId", taskId);
-        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.effectAllowed = "copyMove";
+        isAltDraggingRef.current = e.altKey;
 
         // Set JSON data for Workbox
         const task = tasks.find(t => t.id === taskId);
@@ -410,7 +550,8 @@ export const useCalendar = ({ tasks, userId, onMoveTask }: UseCalendarProps) => 
 
     const handleDragOver = useCallback((e: React.DragEvent, day: Date) => {
         e.preventDefault(); 
-        e.dataTransfer.dropEffect = "move";
+        isAltDraggingRef.current = e.altKey;
+        e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
         // Optimized: Only update state if date actually changes
         setDragOverDate(prev => (!prev || !isSameDay(day, prev)) ? day : prev);
     }, []);
@@ -419,6 +560,8 @@ export const useCalendar = ({ tasks, userId, onMoveTask }: UseCalendarProps) => 
         e.preventDefault();
         e.stopPropagation();
         setDragOverDate(null);
+        const isAltDuplicate = e.altKey || isAltDraggingRef.current;
+        isAltDraggingRef.current = false;
         
         const taskId = e.dataTransfer.getData("taskId");
         if (!taskId) return;
@@ -441,24 +584,38 @@ export const useCalendar = ({ tasks, userId, onMoveTask }: UseCalendarProps) => 
             }
         }
         
-        // ALLOW DROP IF: 
-        // 1. Task exists AND
-        // 2. Dates are different OR Task was Unscheduled (Stock)
         if (taskToMove && taskToMove.id) {
-             const isDifferentDate = !isSameDay(taskToMove.endDate, targetDate);
-             const wasUnscheduled = taskToMove.isUnscheduled;
+            const origStart = taskToMove.startDate instanceof Date
+                ? taskToMove.startDate
+                : new Date(taskToMove.startDate || taskToMove.endDate);
+            const origEnd = taskToMove.endDate instanceof Date
+                ? taskToMove.endDate
+                : new Date(taskToMove.endDate || taskToMove.startDate);
+            const durationDays = Math.max(0, differenceInCalendarDays(origEnd, origStart));
+            const newStartDate = targetDate;
+            const newEndDate = durationDays > 0 ? addDays(targetDate, durationDays) : targetDate;
 
-             if (isDifferentDate || wasUnscheduled) {
+            // 1. ALT + DRAG: Trigger Quick Duplicate Modal (supports same day or different day, excludes PLAN)
+            if (isAltDuplicate && onDuplicateTask && taskToMove.type !== 'PLAN') {
+                onDuplicateTask(taskToMove, newStartDate, newEndDate);
+                return;
+            }
+
+            // 2. STANDARD DRAG: Move task if date changed or was unscheduled (Stock)
+            const isDifferentDate = !isSameDay(origStart, targetDate) || !isSameDay(origEnd, newEndDate);
+            const wasUnscheduled = taskToMove.isUnscheduled;
+
+            if (isDifferentDate || wasUnscheduled) {
                 const updatedTask = { 
                     ...taskToMove, 
-                    startDate: targetDate, 
-                    endDate: targetDate,
+                    startDate: newStartDate, 
+                    endDate: newEndDate,
                     isUnscheduled: false // IMPORTANT: Always schedule it upon drop
                 };
                 onMoveTask(updatedTask);
-             }
+            }
         }
-    }, [tasks, onMoveTask]);
+    }, [tasks, onMoveTask, onDuplicateTask]);
 
     return {
         currentDate,

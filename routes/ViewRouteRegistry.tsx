@@ -135,6 +135,7 @@ interface ViewRouteRegistryProps {
   handleDeleteChannel: (channelId: string) => Promise<boolean>;
 
   handleOpenTaskById: (taskOrId: any, currentViewMode?: string) => void;
+  onOpenReviewByTaskId?: (taskId: string) => void;
 
   handleAddQuest: (quest: any) => void;
   handleDeleteQuest: (questId: string) => void;
@@ -200,6 +201,7 @@ export const ViewRouteRegistry: React.FC<ViewRouteRegistryProps> = ({
   handleDeleteChannel,
 
   handleOpenTaskById,
+  onOpenReviewByTaskId,
 
   handleAddQuest,
   handleDeleteQuest,
@@ -281,6 +283,7 @@ export const ViewRouteRegistry: React.FC<ViewRouteRegistryProps> = ({
                 onAddTask={(type) => handleAddTask(type)}
                 onMoveTask={(t) => handleSaveTask(t)}
                 onDeleteTask={handleDeleteTask}
+                onOpenReviewByTaskId={onOpenReviewByTaskId}
               />
             );
           case 'CHAT':

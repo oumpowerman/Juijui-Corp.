@@ -60,6 +60,7 @@ interface TeamViewProps {
   onAddTask?: (type?: any) => void; 
   onMoveTask?: (task: Task) => void; 
   onDeleteTask?: (taskId: string, taskType?: 'CONTENT' | 'TASK') => void;
+  onOpenReviewByTaskId?: (taskId: string) => void;
 }
 
 export type ColorLensMode = 'STATUS' | 'PRIORITY' | 'TYPE';
@@ -76,7 +77,8 @@ const TeamView: React.FC<TeamViewProps> = ({
   onAdjustStats,
   onAddTask,
   onMoveTask,
-  onDeleteTask
+  onDeleteTask,
+  onOpenReviewByTaskId
 }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<'TEAM' | 'INTERNS'>('TEAM');
@@ -396,6 +398,8 @@ const TeamView: React.FC<TeamViewProps> = ({
                     users={users}
                     channels={channels}
                     onEditTask={onEditTask}
+                    isAdmin={isAdmin}
+                    onOpenReview={onOpenReviewByTaskId}
                 />
 
 
@@ -496,6 +500,7 @@ const TeamView: React.FC<TeamViewProps> = ({
                         channels={channels}
                         masterOptions={masterOptions}
                         currentUser={currentUser}
+                        onOpenReview={onOpenReviewByTaskId}
                     />
                     {/* Mobile Pagination */}
                     <div className="mt-4">
@@ -525,8 +530,8 @@ const TeamView: React.FC<TeamViewProps> = ({
                       {/* Team Pool Rows (Show only on Page 1) */}
                       {pagination.currentPage === 1 && (
                           <>
-                              <TeamPoolRow type="POOL" tasks={teamPoolTasks} weekDays={weekDays} onEditTask={onEditTask} isTaskOnDay={isTaskOnDay} onDragStart={handleDragStart} onTaskContextMenu={handleTaskContextMenu} />
-                              <TeamPoolRow type="UNASSIGNED" tasks={unassignedTasks} weekDays={weekDays} onEditTask={onEditTask} isTaskOnDay={isTaskOnDay} onDragStart={handleDragStart} onTaskContextMenu={handleTaskContextMenu} />
+                              <TeamPoolRow type="POOL" tasks={teamPoolTasks} weekDays={weekDays} onEditTask={onEditTask} isTaskOnDay={isTaskOnDay} onDragStart={handleDragStart} onTaskContextMenu={handleTaskContextMenu} isAdmin={isAdmin} onOpenReview={onOpenReviewByTaskId} />
+                              <TeamPoolRow type="UNASSIGNED" tasks={unassignedTasks} weekDays={weekDays} onEditTask={onEditTask} isTaskOnDay={isTaskOnDay} onDragStart={handleDragStart} onTaskContextMenu={handleTaskContextMenu} isAdmin={isAdmin} onOpenReview={onOpenReviewByTaskId} />
                           </>
                       )}
 
@@ -547,6 +552,7 @@ const TeamView: React.FC<TeamViewProps> = ({
                               onTaskContextMenu={handleTaskContextMenu}
                               channels={channels}
                               masterOptions={masterOptions}
+                              onOpenReview={onOpenReviewByTaskId}
                           />
                       ))}
                   </div>

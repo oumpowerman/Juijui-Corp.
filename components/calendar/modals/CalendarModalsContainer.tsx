@@ -38,8 +38,8 @@ interface CalendarModalsContainerProps {
     assigneeIds?: string[];
   }) => void;
   customChips: ChipConfig[];
-  onSaveChip: (chip: ChipConfig) => void;
-  onDeleteChip: (chipId: string) => void;
+  onSaveChip: (chip: ChipConfig) => void | Promise<boolean>;
+  onDeleteChip: (chipId: string) => void | Promise<boolean>;
 
   // Highlight Modal
   highlightModalOpen: boolean;

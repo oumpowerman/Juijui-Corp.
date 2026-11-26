@@ -42,8 +42,8 @@ interface UnifiedFilterModalProps {
 
     // Pinning Support
     customChips?: ChipConfig[];
-    onSaveChip?: (chip: ChipConfig) => void;
-    onDeleteChip?: (id: string) => void;
+    onSaveChip?: (chip: ChipConfig) => void | Promise<boolean>;
+    onDeleteChip?: (id: string) => void | Promise<boolean>;
 }
 
 const UnifiedFilterModal: React.FC<UnifiedFilterModalProps> = ({

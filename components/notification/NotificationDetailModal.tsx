@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
     X, ArrowRight, ShieldAlert, AlertTriangle, Clock, 
     User, Trophy, HeartCrack, Info, Wallet, Heart, Coins, 
-    CheckCircle2, Flame, UserCheck, Eye, Calendar, Sparkles
+    CheckCircle2, Flame, UserCheck, Eye, Calendar, Sparkles, Trash2, Users
 } from 'lucide-react';
 import { AppNotification, Task, ViewMode } from '../../types';
 import { format } from 'date-fns';
@@ -17,6 +17,7 @@ interface NotificationDetailModalProps {
     onMarkRead: (id: string) => void;
     onNavigate: (view: ViewMode, queryParams?: Record<string, string>) => void;
     onOpenTask: (task: Task) => void;
+    onOpenReview?: (taskId: string) => void;
 }
 
 export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = ({
@@ -26,7 +27,8 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
     onClose,
     onMarkRead,
     onNavigate,
-    onOpenTask
+    onOpenTask,
+    onOpenReview
 }) => {
     if (!isOpen || !notification) return null;
 
@@ -54,16 +56,18 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
     }, [notification]);
 
     // --- CLASSIFICATION & UI VARIABLES ---
-    const isUrgent = notification.type === 'OVERDUE' || notification.type === 'GAME_PENALTY' || notification.type === 'SYSTEM_LOCK_PENALTY';
+    const isTaskDeleted = notification.type === 'TASK_DELETED';
+    const isUrgent = notification.type === 'OVERDUE' || notification.type === 'GAME_PENALTY' || notification.type === 'SYSTEM_LOCK_PENALTY' || isTaskDeleted;
     const isApproval = notification.type === 'APPROVAL_REQ';
     const isFinance = notification.actionLink === 'FINANCE' || notification.title.includes('เงินเดือน');
     
     const categoryType = useMemo(() => {
+        if (isTaskDeleted) return { label: 'การลบงาน (Task Deleted)', color: 'bg-rose-500 text-white', icon: Trash2 };
         if (isUrgent) return { label: 'ด่วน (Urgent)', color: 'bg-red-500 text-white', icon: ShieldAlert };
         if (isApproval) return { label: 'คน (Approval)', color: 'bg-amber-500 text-white', icon: User };
         if (isFinance) return { label: 'การเงิน (Finance)', color: 'bg-emerald-500 text-white', icon: Wallet };
         return { label: 'ระบบ (System)', color: 'bg-indigo-500 text-white', icon: Info };
-    }, [isUrgent, isApproval, isFinance]);
+    }, [isTaskDeleted, isUrgent, isApproval, isFinance]);
 
     const importance = isUrgent || notification.type === 'DEATH_WARNING' || notification.type === 'NEGLIGENCE' ? 'สูง (High)' : 'ปกติ (Normal)';
 
@@ -174,10 +178,9 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
                 if (task) onOpenTask(task);
             }
         } else if (actionLink === 'QUALITY_GATE') {
-            onNavigate('QUALITY_GATE', rawId ? { openTaskId: rawId } : undefined);
-            if (rawId) {
-                const task = tasks.find(t => t.id === rawId);
-                if (task) onOpenTask(task);
+            onNavigate('QUALITY_GATE', rawId ? { reviewTaskId: rawId } : undefined);
+            if (rawId && onOpenReview) {
+                onOpenReview(rawId);
             }
         } else if (actionLink === 'ADMIN_DASHBOARD' || actionLink === 'DASHBOARD') {
             onNavigate('DASHBOARD', rawId ? { openTaskId: rawId } : undefined);
@@ -198,6 +201,9 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
 
     // Determine Action Button Label
     const actionLabel = useMemo(() => {
+        if (notification.actionLink === 'QUALITY_GATE' || notification.type === 'REVIEW') {
+            return 'เปิดหน้าต่างตรวจงาน (Quick Review)';
+        }
         if (notification.actionLink === 'ATTENDANCE' || isApproval || notification.id.startsWith('leave_')) {
             return 'ตรวจสอบคำขอลงเวลา (Go to Approvals)';
         }
@@ -270,15 +276,79 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
 
                     {/* Scrollable Body Content */}
                     <div className="p-6 overflow-y-auto space-y-6 flex-1">
-                        {/* Message text card */}
-                        <div className="bg-slate-50 border border-slate-100 p-5 rounded-3xl relative overflow-hidden shadow-inner">
-                            <div className="absolute top-0 right-0 w-16 h-16 bg-slate-100/40 rounded-bl-[3rem] flex items-center justify-center">
-                                <Info className="w-5 h-5 text-slate-400" />
+                        {/* Message text card or Deletion Audit Snapshot */}
+                        {isTaskDeleted ? (
+                            <div className="space-y-4">
+                                {/* Highlighted Reason Card */}
+                                <div className="bg-rose-50/80 border border-rose-200/80 p-4 rounded-3xl space-y-1.5">
+                                    <span className="text-[11px] font-bold text-rose-500 uppercase tracking-wider flex items-center gap-1.5">
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        เหตุผลในการลบงาน
+                                    </span>
+                                    <p className="text-sm font-bold text-rose-900 leading-relaxed whitespace-pre-wrap">
+                                        "{notification.metadata?.reason || notification.message}"
+                                    </p>
+                                </div>
+
+                                {/* Deleted Task Snapshot Details */}
+                                <div className="bg-slate-50 rounded-2xl p-4 border border-slate-100 divide-y divide-slate-200/60">
+                                    {notification.metadata?.taskTitle && (
+                                        <div className="flex justify-between items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+                                            <span className="text-xs font-semibold text-slate-500 shrink-0">ชื่องานที่ถูกลบ</span>
+                                            <span className="text-xs font-bold text-slate-800 text-right break-words">
+                                                {notification.metadata.taskTitle}
+                                            </span>
+                                        </div>
+                                    )}
+                                    {notification.metadata?.taskTypeLabel && (
+                                        <div className="flex justify-between items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                                            <span className="text-xs font-semibold text-slate-500 shrink-0">ประเภทงาน</span>
+                                            <span className="text-xs font-bold text-slate-700 bg-white border border-slate-200/80 px-2.5 py-0.5 rounded-lg">
+                                                {notification.metadata.taskTypeLabel}
+                                            </span>
+                                        </div>
+                                    )}
+                                    {notification.metadata?.deletedByName && (
+                                        <div className="flex justify-between items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                                            <span className="text-xs font-semibold text-slate-500 shrink-0">ผู้ทำการลบ</span>
+                                            <span className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-100 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5">
+                                                <User className="w-3 h-3" />
+                                                {notification.metadata.deletedByName}
+                                            </span>
+                                        </div>
+                                    )}
+                                    {notification.metadata?.originalDeadlineLabel && (
+                                        <div className="flex justify-between items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                                            <span className="text-xs font-semibold text-slate-500 shrink-0">กำหนดส่งเดิม</span>
+                                            <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                                                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                                                {notification.metadata.originalDeadlineLabel}
+                                            </span>
+                                        </div>
+                                    )}
+                                    {Array.isArray(notification.metadata?.assigneeNames) && notification.metadata.assigneeNames.length > 0 && (
+                                        <div className="flex justify-between items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+                                            <span className="text-xs font-semibold text-slate-500 shrink-0 flex items-center gap-1">
+                                                <Users className="w-3.5 h-3.5 text-slate-400" />
+                                                ผู้รับผิดชอบเดิม
+                                            </span>
+                                            <span className="text-xs font-semibold text-slate-700 text-right">
+                                                {notification.metadata.assigneeNames.join(', ')}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
                             </div>
-                            <p className="text-gray-700 font-medium text-sm leading-relaxed whitespace-pre-wrap relative z-10">
-                                {notification.message}
-                            </p>
-                        </div>
+                        ) : (
+                            <div className="bg-slate-50 border border-slate-100 p-5 rounded-3xl relative overflow-hidden shadow-inner">
+                                <div className="absolute top-0 right-0 w-16 h-16 bg-slate-100/40 rounded-bl-[3rem] flex items-center justify-center">
+                                    <Info className="w-5 h-5 text-slate-400" />
+                                </div>
+                                <p className="text-gray-700 font-medium text-sm leading-relaxed whitespace-pre-wrap relative z-10">
+                                    {notification.message}
+                                </p>
+                            </div>
+                        )}
 
                         {/* Gamification Points Impact (Health / Scorebars) */}
                         {(stats.hp !== 0 || stats.xp !== 0 || stats.coins !== 0) && (
@@ -359,22 +429,34 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
 
                     {/* Footer Actions */}
                     <div className="p-6 bg-slate-50 border-t border-slate-100 flex flex-col sm:flex-row gap-3">
-                        <button
-                            onClick={handleClose}
-                            className="flex-1 px-5 py-3.5 bg-white border-2 border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-800 rounded-2xl text-xs font-extrabold transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
-                        >
-                            ปิดหน้าต่าง
-                        </button>
-                        
-                        <button
-                            onClick={handleActionClick}
-                            className={`flex-2 px-5 py-3.5 text-white rounded-2xl text-xs font-extrabold transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer shadow-lg hover:shadow-xl ${
-                                isUrgent ? 'bg-rose-500 hover:bg-rose-600 shadow-rose-100' : isApproval ? 'bg-amber-500 hover:bg-amber-600 shadow-amber-100' : isFinance ? 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-100' : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-100'
-                            }`}
-                        >
-                            <span>{actionLabel}</span>
-                            <ArrowRight className="w-4 h-4" />
-                        </button>
+                        {isTaskDeleted ? (
+                            <button
+                                onClick={handleClose}
+                                className="w-full px-5 py-3.5 bg-rose-500 hover:bg-rose-600 text-white rounded-2xl text-xs font-bold transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-rose-100"
+                            >
+                                <CheckCircle2 className="w-4 h-4" />
+                                <span>รับทราบและปิดหน้าต่าง</span>
+                            </button>
+                        ) : (
+                            <>
+                                <button
+                                    onClick={handleClose}
+                                    className="flex-1 px-5 py-3.5 bg-white border-2 border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-800 rounded-2xl text-xs font-bold transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                                >
+                                    ปิดหน้าต่าง
+                                </button>
+                                
+                                <button
+                                    onClick={handleActionClick}
+                                    className={`flex-2 px-5 py-3.5 text-white rounded-2xl text-xs font-bold transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer shadow-lg hover:shadow-xl ${
+                                        isUrgent ? 'bg-rose-500 hover:bg-rose-600 shadow-rose-100' : isApproval ? 'bg-amber-500 hover:bg-amber-600 shadow-amber-100' : isFinance ? 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-100' : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-100'
+                                    }`}
+                                >
+                                    <span>{actionLabel}</span>
+                                    <ArrowRight className="w-4 h-4" />
+                                </button>
+                            </>
+                        )}
                     </div>
                 </motion.div>
             </div>

@@ -16,7 +16,8 @@ interface NotificationItemProps {
 
 const NotificationItem: React.FC<NotificationItemProps> = ({ notif, onClick, onDismiss, onAction }) => {
     const isUnread = !notif.isRead;
-    const isUrgent = notif.type === 'OVERDUE' || notif.type === 'GAME_PENALTY' || notif.type === 'SYSTEM_LOCK_PENALTY';
+    const isTaskDeleted = notif.type === 'TASK_DELETED';
+    const isUrgent = notif.type === 'OVERDUE' || notif.type === 'GAME_PENALTY' || notif.type === 'SYSTEM_LOCK_PENALTY' || isTaskDeleted;
     const isApproval = notif.type === 'APPROVAL_REQ';
     const isFinance = notif.actionLink === 'FINANCE' || (notif.title && notif.title.includes('เงินเดือน'));
     const isChecklistCadence = notif.actionLink === 'COMPANY_CHECKLIST';
@@ -30,6 +31,10 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notif, onClick, onD
     
     if (notif.type === 'SYSTEM_LOCK_PENALTY') {
         containerStyle += " bg-red-50 border-red-200 shadow-sm ring-1 ring-red-100";
+    } else if (isTaskDeleted) {
+        containerStyle += isUnread
+            ? " bg-rose-50/85 border-l-4 border-l-rose-500 border-y-rose-200/80 border-r-rose-200/80 shadow-sm hover:bg-rose-100/60"
+            : " bg-rose-50/35 border-rose-200/50 hover:bg-rose-50/70 opacity-85 hover:opacity-100";
     } else if (isChecklistCadence) {
         containerStyle += isUnread
             ? " bg-orange-50/80 border-l-4 border-l-orange-500 border-y-orange-200/80 border-r-orange-200/80 shadow-sm hover:bg-orange-100/60"
@@ -67,6 +72,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notif, onClick, onD
             case 'NEW_ASSIGNMENT': return 'bg-blue-100 text-blue-600';
             case 'GAME_REWARD': return 'bg-yellow-100 text-yellow-600';
             case 'GAME_PENALTY': return 'bg-rose-100 text-rose-600';
+            case 'TASK_DELETED': return 'bg-rose-100 text-rose-600 ring-1 ring-rose-200/70';
             default: return 'bg-gray-100 text-gray-500';
         }
     };
@@ -85,6 +91,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notif, onClick, onD
             case 'APPROVAL_REQ': return <User className="w-5 h-5" />;
             case 'GAME_REWARD': return <Trophy className="w-5 h-5 fill-current" />;
             case 'GAME_PENALTY': return <HeartCrack className="w-5 h-5" />;
+            case 'TASK_DELETED': return <Trash2 className="w-5 h-5" />;
             default: return <Info className="w-5 h-5" />;
         }
     }
@@ -124,6 +131,17 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notif, onClick, onD
                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded border bg-yellow-50 text-yellow-700 border-yellow-100 flex items-center">
                                      <Coins className="w-2.5 h-2.5 mr-1 text-yellow-600" />
                                      {notif.metadata.coins > 0 ? '+' : ''}{notif.metadata.coins} JP
+                                 </span>
+                             )}
+                             {isTaskDeleted && notif.metadata.deletedByName && (
+                                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md border bg-white/90 text-rose-700 border-rose-200/70 flex items-center gap-1">
+                                     <User className="w-2.5 h-2.5" />
+                                     ลบโดย: {notif.metadata.deletedByName}
+                                 </span>
+                             )}
+                             {isTaskDeleted && notif.metadata.taskTypeLabel && (
+                                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md border bg-rose-100/70 text-rose-700 border-rose-200/70">
+                                     {notif.metadata.taskTypeLabel}
                                  </span>
                              )}
                          </div>

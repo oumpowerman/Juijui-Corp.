@@ -370,10 +370,23 @@ const AdminDeadlineRequestsModal: React.FC<AdminDeadlineRequestsModalProps> = ({
         const originalEnd = selectedReq.originalDeadline || parentTask?.endDate || null;
         const diffDays = originalEnd ? getCalendarDayDiff(originalEnd, selectedReq.newDeadline) : 0;
 
+        const parentAssigneeIds: string[] = Array.isArray(parentTask?.assigneeIds) ? parentTask.assigneeIds : [];
+        const groupAssignees = parentAssigneeIds
+            .map((uid) => {
+                const matched = users.find((u) => u.id === uid);
+                if (matched) return matched;
+                return {
+                    id: uid,
+                    name: uid === selectedReq.requestedBy ? (selectedReq.user?.name || 'ผู้รับผิดชอบงาน') : `สมาชิก (${uid.slice(0, 6)})`,
+                    avatarUrl: uid === selectedReq.requestedBy ? selectedReq.user?.avatarUrl : undefined
+                } as User;
+            });
+
         return {
             requester,
             activeTasks,
             parentTask,
+            groupAssignees,
             diffDays,
             workloadRank:
                 activeTasks.length >= 4

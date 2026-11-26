@@ -19,7 +19,16 @@ interface FetchParams {
 }
 
 export const useAssets = () => {
-    const { inventoryItems } = useMasterData();
+    const {
+        inventoryItems,
+        isInventoryRefreshing,
+        refreshInventory,
+        addInventoryItem,
+        updateInventoryItem,
+        deleteInventoryItem,
+        batchUpdateInventoryItems,
+        updateInventoryStock
+    } = useMasterData();
     const { allUsers } = useUserSession();
     const { showToast } = useToast();
 
@@ -128,8 +137,8 @@ export const useAssets = () => {
     }, []);
 
     const fetchStats = useCallback(async () => {
-        // No-op, stats are computed automatically
-    }, []);
+        await refreshInventory(true);
+    }, [refreshInventory]);
 
     const saveAsset = async (asset: Partial<InventoryItem>, file?: File, driveOptions?: { isDriveReady: boolean, uploadFileToDrive: (file: File, path: string[]) => Promise<any> }) => {
         try {
@@ -197,28 +206,30 @@ export const useAssets = () => {
             }
 
             if (asset.id) {
-                await supabase.from('inventory_items').update(payload).eq('id', asset.id);
+                const ok = await updateInventoryItem({ id: asset.id, ...payload });
+                if (!ok) throw new Error('ไม่สามารถอัปเดตข้อมูลทรัพย์สินได้');
                 showToast('อัปเดตข้อมูลเรียบร้อย', 'success');
             } else {
-                await supabase.from('inventory_items').insert(payload);
+                const ok = await addInventoryItem(payload);
+                if (!ok) throw new Error('ไม่สามารถเพิ่มรายการทรัพย์สินได้');
                 showToast('เพิ่มรายการใหม่สำเร็จ', 'success');
             }
             return true;
         } catch (err: any) {
-            showToast('บันทึกไม่สำเร็จ: ' + err.message, 'error');
+            showToast('บันทึกไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'error');
             return false;
         }
     };
 
     const deleteAsset = async (id: string) => {
         try {
-            const { error } = await supabase.from('inventory_items').delete().eq('id', id);
-            if (error) throw error;
+            const ok = await deleteInventoryItem(id);
+            if (!ok) throw new Error('ไม่สามารถลบข้อมูลทรัพย์สินได้');
             
             showToast('ลบข้อมูลเรียบร้อย', 'info');
             return true;
         } catch (err: any) {
-            showToast('ลบไม่สำเร็จ: ' + err.message, 'error');
+            showToast('ลบไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'error');
             return false;
         }
     };
@@ -226,17 +237,13 @@ export const useAssets = () => {
     // New: Batch Update for Grouping
     const batchGroupAssets = async (ids: string[], groupLabel: string) => {
         try {
-            const { error } = await supabase
-                .from('inventory_items')
-                .update({ group_label: groupLabel })
-                .in('id', ids);
-
-            if (error) throw error;
+            const ok = await batchUpdateInventoryItems(ids, { group_label: groupLabel });
+            if (!ok) throw new Error('ไม่สามารถรวมกลุ่มทรัพย์สินได้');
             
             showToast(`รวมกลุ่ม ${ids.length} รายการเรียบร้อย ✅`, 'success');
             return true;
         } catch (err: any) {
-             showToast('รวมกลุ่มไม่สำเร็จ: ' + err.message, 'error');
+             showToast('รวมกลุ่มไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'error');
              return false;
         }
     };
@@ -244,16 +251,13 @@ export const useAssets = () => {
     // New: Batch Ungroup
     const batchUngroupAssets = async (ids: string[]) => {
          try {
-            const { error } = await supabase
-                .from('inventory_items')
-                .update({ group_label: null })
-                .in('id', ids);
+            const ok = await batchUpdateInventoryItems(ids, { group_label: null });
+            if (!ok) throw new Error('ไม่สามารถยกเลิกกลุ่มทรัพย์สินได้');
 
-            if (error) throw error;
             showToast(`ยกเลิกกลุ่ม ${ids.length} รายการแล้ว`, 'info');
             return true;
         } catch (err: any) {
-             showToast('ยกเลิกไม่สำเร็จ: ' + err.message, 'error');
+             showToast('ยกเลิกไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'error');
              return false;
         }
     };
@@ -262,7 +266,7 @@ export const useAssets = () => {
     const cloneAsset = async (asset: InventoryItem, amount: number) => {
         try {
             // Only Fixed Assets should use Clone in this way usually, but let's allow it
-            const copies = Array.from({ length: amount }).map((_, i) => ({
+            const copies = Array.from({ length: amount }).map(() => ({
                 name: asset.name, // Use same name for easier grouping, or append Copy
                 description: asset.description,
                 category_id: asset.categoryId,
@@ -287,13 +291,13 @@ export const useAssets = () => {
                 })
             }));
 
-            const { error } = await supabase.from('inventory_items').insert(copies);
-            if (error) throw error;
+            const ok = await addInventoryItem(copies);
+            if (!ok) throw new Error('ไม่สามารถ Clone ทรัพย์สินได้');
             
             showToast(`Clone ทรัพย์สินเพิ่ม ${amount} รายการแล้ว`, 'success');
             return true;
         } catch (err: any) {
-            showToast('Clone ไม่สำเร็จ: ' + err.message, 'error');
+            showToast('Clone ไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'error');
             return false;
         }
     };
@@ -313,14 +317,14 @@ export const useAssets = () => {
                 tags: [] 
             }));
 
-            const { error } = await supabase.from('inventory_items').insert(payload);
-            if (error) throw error;
+            const ok = await addInventoryItem(payload);
+            if (!ok) throw new Error('ไม่สามารถนำเข้าข้อมูลได้');
 
             showToast(`นำเข้าข้อมูล ${items.length} รายการสำเร็จ!`, 'success');
             return true;
         } catch (err: any) {
             console.error(err);
-            showToast('นำเข้าล้มเหลว: ' + err.message, 'error');
+            showToast('นำเข้าล้มเหลว: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'error');
             return false;
         }
     };
@@ -328,14 +332,10 @@ export const useAssets = () => {
     // New: Quick Update Stock
     const updateStock = async (id: string, newQuantity: number) => {
         try {
-            const { error } = await supabase
-                .from('inventory_items')
-                .update({ quantity: newQuantity })
-                .eq('id', id);
-            
-            if (error) throw error;
+            const ok = await updateInventoryStock(id, newQuantity);
+            if (!ok) throw new Error('ไม่สามารถอัปเดตสต็อคได้');
             return true;
-        } catch (err: any) {
+        } catch {
             showToast('อัปเดตสต็อคไม่สำเร็จ', 'error');
             return false;
         }
@@ -347,6 +347,8 @@ export const useAssets = () => {
         stats: globalStats,
         allTags,
         isLoading,
+        isInventoryRefreshing,
+        refreshInventory,
         saveAsset,
         deleteAsset,
         cloneAsset,

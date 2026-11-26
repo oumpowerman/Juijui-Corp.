@@ -237,6 +237,7 @@ function App() {
       queryParams.get('contentId') ||
       queryParams.get('highlightTaskId') ||
       queryParams.get('openTaskId') ||
+      queryParams.get('reviewTaskId') ||
       queryParams.get('presetId') ||
       queryParams.get('swapId') ||
       queryParams.get('expandSwap') ||

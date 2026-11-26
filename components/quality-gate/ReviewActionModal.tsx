@@ -18,6 +18,7 @@ interface ReviewActionModalProps {
     masterOptions?: MasterOption[]; // New Prop
     isProcessing?: boolean;
     originalReviewerName?: string;
+    zIndexClass?: string;
 }
 
 const ReviewActionModal: React.FC<ReviewActionModalProps> = ({ 
@@ -29,7 +30,8 @@ const ReviewActionModal: React.FC<ReviewActionModalProps> = ({
     onConfirm, 
     masterOptions = [],
     isProcessing = false,
-    originalReviewerName
+    originalReviewerName,
+    zIndexClass = 'z-[1100]'
 }) => {
     const { config } = useGameConfig();
     const [feedback, setFeedback] = useState('');
@@ -105,7 +107,7 @@ const ReviewActionModal: React.FC<ReviewActionModalProps> = ({
     return createPortal(
         <AnimatePresence>
             {isOpen && (
-                <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 overflow-hidden">
+                <div className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-4 overflow-hidden`}>
                     {/* Backdrop */}
                     <motion.div 
                         initial={{ opacity: 0 }}

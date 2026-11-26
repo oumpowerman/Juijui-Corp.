@@ -6,7 +6,8 @@ import {
   rescheduleFollowerCronJob
 } from '../services/followerSyncService.js';
 import { serverSupabase } from '../utils/supabase.js';
-import { resolveRequestOrgId } from '../utils/tenantContext.js';
+import { resolveRequestOrgId, resolveTenantContext } from '../utils/tenantContext.js';
+import { runServerTaskLateJudge } from '../services/taskLateJudgeService.js';
 import { 
   createSyncSession, 
   getSyncSession, 
@@ -597,6 +598,118 @@ router.get('/api/follower-sync/ig-connections', async (req: Request, res: Respon
         return res.status(500).json({
             success: false,
             error: err?.message || 'Failed to check IG connections',
+        });
+    }
+});
+
+/**
+ * Strict authorization helper for Task Late Judge Cron endpoint.
+ * Allows either:
+ *   1. Server-to-server CRON_SECRET (via Authorization Bearer or x-cron-secret header)
+ *   2. Verified authenticated Admin (via Supabase Bearer JWT or active Admin session)
+ */
+async function verifyTaskLateJudgeCaller(req: Request): Promise<{
+    authorized: boolean;
+    isCronSecret: boolean;
+    userId: string | null;
+}> {
+    const envSecret = process.env.CRON_SECRET?.trim();
+    const authHeader = req.headers.authorization;
+    const bearerToken =
+        typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+            ? authHeader.slice(7).trim()
+            : null;
+    const headerSecret =
+        typeof req.headers['x-cron-secret'] === 'string'
+            ? req.headers['x-cron-secret'].trim()
+            : null;
+
+    // 1. Check server-configured CRON_SECRET (never allow empty secret match)
+    if (envSecret && (bearerToken === envSecret || headerSecret === envSecret)) {
+        return { authorized: true, isCronSecret: true, userId: null };
+    }
+
+    // 2. Verify Supabase JWT token and confirm caller has ADMIN / Super Admin privileges
+    let verifiedUserId: string | null = null;
+    if (bearerToken) {
+        try {
+            const { data } = await serverSupabase.auth.getUser(bearerToken);
+            if (data?.user?.id) {
+                verifiedUserId = data.user.id;
+            }
+        } catch {
+            // Invalid JWT
+        }
+    }
+
+    // Fallback to Express session user if present
+    if (!verifiedUserId && (req as any).session?.user?.id) {
+        verifiedUserId = String((req as any).session.user.id);
+    }
+
+    if (!verifiedUserId) {
+        return { authorized: false, isCronSecret: false, userId: null };
+    }
+
+    const { data: profile } = await serverSupabase
+        .from('profiles')
+        .select('role, is_super_admin')
+        .eq('id', verifiedUserId)
+        .maybeSingle();
+
+    const isAdmin =
+        String(profile?.role || '').toUpperCase() === 'ADMIN' ||
+        Boolean(profile?.is_super_admin);
+
+    return {
+        authorized: isAdmin,
+        isCronSecret: false,
+        userId: verifiedUserId
+    };
+}
+
+/**
+ * Endpoint: POST /api/cron/run-task-late-judge
+ * Executes the server-side multi-tenant overdue task penalty judge.
+ * - Admin callers: strictly scoped to their verified active org_id.
+ * - Cron secret callers: runs across all eligible orgs (or a specified orgId).
+ */
+router.post('/api/cron/run-task-late-judge', async (req: Request, res: Response) => {
+    try {
+        const caller = await verifyTaskLateJudgeCaller(req);
+        if (!caller.authorized) {
+            return res.status(401).json({
+                success: false,
+                error: 'Unauthorized: Valid CRON_SECRET or authenticated Admin credentials required'
+            });
+        }
+
+        let targetOrgId: string | null = null;
+        if (caller.isCronSecret) {
+            const requestedOrg = (req.body?.orgId || req.query?.orgId) as string | undefined;
+            targetOrgId = requestedOrg && requestedOrg.trim() ? requestedOrg.trim() : null;
+        } else {
+            const tenantCtx = await resolveTenantContext(req, caller.userId);
+            if (!tenantCtx.orgId) {
+                return res.status(403).json({
+                    success: false,
+                    error: 'Active organization context required'
+                });
+            }
+            targetOrgId = tenantCtx.orgId;
+        }
+
+        const summary = await runServerTaskLateJudge(targetOrgId);
+        return res.json({
+            success: true,
+            scopedOrgId: targetOrgId,
+            summary
+        });
+    } catch (err: any) {
+        console.error('[CronRoute] run-task-late-judge error:', err);
+        return res.status(500).json({
+            success: false,
+            error: err?.message || 'Failed to execute server-side task late judge'
         });
     }
 });

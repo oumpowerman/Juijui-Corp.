@@ -255,10 +255,14 @@ const ContentAnalyticsView: React.FC = () => {
                         await handleSaveTask(t, detailTask);
                         refetch();
                     }}
-                    onDelete={async (id) => {
-                        await handleDeleteTask(id);
-                        setDetailTask(null);
-                        refetch();
+                    onDelete={async (id, taskType) => {
+                        const resolvedType: 'CONTENT' | 'TASK' = (taskType || detailTask?.type) === 'CONTENT' ? 'CONTENT' : 'TASK';
+                        const deleted = await handleDeleteTask(id, resolvedType, { taskSnapshot: detailTask });
+                        if (deleted) {
+                            setDetailTask(null);
+                            refetch();
+                        }
+                        return deleted;
                     }}
                     initialContentTab="INSIGHT"
                 />

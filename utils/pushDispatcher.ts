@@ -13,6 +13,7 @@ export type PushCategory =
     | 'COMMENT_MENTION'
     | 'CHAT_MENTION'
     | 'APPROVAL_SUMMARY'
+    | 'TASK_DELETED'
     | 'SYSTEM';
 
 export interface NotificationInsertRow {
@@ -124,7 +125,11 @@ export function buildNotificationDeepLink(
 
     if (rawLink && viewKeyMap[rawLink]) {
         let url = viewKeyMap[rawLink];
-        const supportsTaskModal = ['ContentStock', 'STOCK', 'DASHBOARD', 'ADMIN_DASHBOARD', 'QUALITY_GATE', 'CALENDAR'].includes(rawLink);
+        if (relatedId && rawLink === 'QUALITY_GATE') {
+            url += `&reviewTaskId=${encodeURIComponent(relatedId)}`;
+            return url;
+        }
+        const supportsTaskModal = ['ContentStock', 'STOCK', 'DASHBOARD', 'ADMIN_DASHBOARD', 'CALENDAR'].includes(rawLink);
         if (relatedId && supportsTaskModal) {
             url += `&openTaskId=${encodeURIComponent(relatedId)}`;
         }

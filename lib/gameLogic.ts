@@ -89,7 +89,8 @@ export const DEFAULT_GAME_CONFIG = {
         lookback_days_check: 60,
         allow_holiday_penalty: false,
         negligence_threshold_days: 1,
-        duty_grace_hour: 10
+        duty_grace_hour: 10,
+        task_late_check_time: '09:00'
     },
     SYSTEM_MAINTENANCE: {
         duty_cleanup_days: 180,

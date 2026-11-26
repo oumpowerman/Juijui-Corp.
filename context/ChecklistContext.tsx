@@ -41,7 +41,7 @@ export {
 const ChecklistContext = createContext<ChecklistContextType | undefined>(undefined);
 
 export const ChecklistProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const { masterOptions, inventoryItems } = useMasterData();
+    const { masterOptions, inventoryItems, refreshInventory, isInventoryRefreshing } = useMasterData();
     const { currentUserProfile } = useUserSession();
     const queryClient = useQueryClient();
 
@@ -215,10 +215,12 @@ export const ChecklistProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             activePresetName,
             inventoryItems,
             isLoading,
+            isInventoryRefreshing,
             activeShootSession,
             shootTripRecords,
             isSubmittingRound,
             loadChecklistData,
+            refreshInventory,
             handleToggleChecklist,
             handleAddChecklistItem,
             handleDeleteChecklistItem,
@@ -245,10 +247,12 @@ export const ChecklistProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             activePresetName,
             inventoryItems,
             isLoading,
+            isInventoryRefreshing,
             activeShootSession,
             shootTripRecords,
             isSubmittingRound,
             loadChecklistData,
+            refreshInventory,
             handleToggleChecklist,
             handleAddChecklistItem,
             handleDeleteChecklistItem,

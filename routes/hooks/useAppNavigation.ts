@@ -155,6 +155,7 @@ export function useAppNavigation({
       if (!queryParams?.contentId) next.delete('contentId');
       if (!queryParams?.highlightTaskId) next.delete('highlightTaskId');
       if (!queryParams?.openTaskId) next.delete('openTaskId');
+      if (!queryParams?.reviewTaskId) next.delete('reviewTaskId');
 
       if (queryParams) {
         Object.entries(queryParams).forEach(([key, val]) => {
@@ -210,7 +211,7 @@ export function useAppNavigation({
       }
       setSearchParams((next: any) => {
         next.set('view', defaultView);
-        ['taskId', 'contentId', 'highlightTaskId', 'openTaskId', 'tab', 'highlightReqId', 'presetId', 'expandSwap', 'swapId', 'meetingId', 'goalId'].forEach(k => next.delete(k));
+        ['taskId', 'contentId', 'highlightTaskId', 'openTaskId', 'reviewTaskId', 'tab', 'highlightReqId', 'presetId', 'expandSwap', 'swapId', 'meetingId', 'goalId'].forEach(k => next.delete(k));
         return next;
       }, { replace: true });
     } else if (view && allowedViews.includes(view)) {

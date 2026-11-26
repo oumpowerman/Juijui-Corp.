@@ -25,7 +25,7 @@ const ScriptHubHeader: React.FC<ScriptHubHeaderProps> = ({
     const [isBgMenuOpen, setIsBgMenuOpen] = React.useState(false);
 
     return (
-        <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-6 md:p-8 relative group transition-all duration-500 overflow-visible">
+        <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-4 sm:p-6 md:p-8 relative group transition-all duration-500 overflow-visible w-full min-w-0">
             {/* Decorative Background with dedicated overflow clipping */}
             <div className="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none z-0">
                 <div className={`
@@ -34,22 +34,22 @@ const ScriptHubHeader: React.FC<ScriptHubHeaderProps> = ({
                 `}></div>
             </div>
 
-            {/* Mode Switcher - Top Right */}
-            <div className="absolute top-4 right-4 z-20 overflow-visible">
+            {/* Mode Switcher - Stacked cleanly in flow on mobile, Top Right on desktop */}
+            <div className="relative md:absolute md:top-4 md:right-4 z-20 mb-4 md:mb-0 flex justify-center md:justify-end w-full md:w-auto overflow-visible">
                 <ScriptModeSwitcher 
                     mode={mode} 
                     onChange={onModeChange} 
-                    className="scale-90 origin-top-right opacity-80 hover:opacity-100 transition-opacity"
+                    className="md:scale-90 md:origin-top-right opacity-95 md:opacity-80 hover:opacity-100 transition-opacity"
                 />
             </div>
             
-            <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-end gap-6 overflow-visible">
-                <div className="overflow-visible">
-                    <div className="flex items-center gap-3 mb-2 overflow-visible">
-                         <div className={`p-2 rounded-xl shadow-sm transition-colors duration-500 ${isStudio ? 'bg-indigo-100 text-indigo-600' : 'bg-rose-100 text-rose-600'}`}>
-                            {isStudio ? <User className="w-8 h-8" /> : <FileText className="w-8 h-8" />}
+            <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-end gap-5 md:gap-6 overflow-visible w-full min-w-0">
+                <div className="overflow-visible w-full min-w-0">
+                    <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mb-2 overflow-visible">
+                         <div className={`p-2 rounded-xl shadow-sm transition-colors duration-500 shrink-0 ${isStudio ? 'bg-indigo-100 text-indigo-600' : 'bg-rose-100 text-rose-600'}`}>
+                            {isStudio ? <User className="w-7 h-7 sm:w-8 sm:h-8" /> : <FileText className="w-7 h-7 sm:w-8 sm:h-8" />}
                         </div>
-                        <h1 className="text-3xl font-bold text-gray-900 tracking-tight">
+                        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
                             {isStudio ? 'My Studio' : 'Script Hub'}
                         </h1>
                         
@@ -75,7 +75,7 @@ const ScriptHubHeader: React.FC<ScriptHubHeaderProps> = ({
                                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                                 exit={{ opacity: 0, y: 10, scale: 0.95 }}
                                                 transition={{ duration: 0.15 }}
-                                                className="absolute left-0 mt-2 w-56 bg-white/95 backdrop-blur-xl rounded-2xl shadow-xl border border-gray-100 p-2.5 z-20"
+                                                className="absolute right-0 sm:left-0 sm:right-auto mt-2 w-56 max-w-[calc(100vw-3rem)] bg-white/95 backdrop-blur-xl rounded-2xl shadow-xl border border-gray-100 p-2.5 z-20"
                                             >
                                                 <span className="text-[10px] uppercase tracking-wider font-extrabold text-slate-400 block px-2.5 py-1 mb-1 select-none">
                                                     เปลี่ยนบรรยากาศสีพื้นหลัง
@@ -176,8 +176,9 @@ const ScriptHubHeader: React.FC<ScriptHubHeaderProps> = ({
                 <button 
                     onClick={onCreateClick}
                     className={`
+                        w-full md:w-auto shrink-0
                         group relative flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl
-                        text-white font-black text-sm
+                        text-white font-bold text-sm
                         transition-all duration-300
                         ${isStudio 
                             ? 'bg-gradient-to-r from-indigo-600 to-violet-600 shadow-xl shadow-indigo-200 hover:shadow-indigo-300' 

@@ -2,11 +2,13 @@ import React from 'react';
 import { Task, User } from '../../../types';
 import { format } from 'date-fns';
 import { CheckCircle2, Circle, Calendar, User as UserIcon, Lock, Search, Eye, EyeOff, Trash2, UserPlus } from 'lucide-react';
+import { canDeleteTask } from '../../../utils/taskPermissions';
 
 interface LogisticsListProps {
     subTasks: Task[];
     isLoading: boolean;
     users: User[];
+    currentUser?: User;
     onItemClick: (task: Task) => void;
     onToggleShowOnBoard: (task: Task) => void;
     onDelete: (id: string) => void;
@@ -17,6 +19,7 @@ const LogisticsList: React.FC<LogisticsListProps> = ({
     subTasks,
     isLoading,
     users,
+    currentUser,
     onItemClick,
     onToggleShowOnBoard,
     onDelete,
@@ -118,12 +121,15 @@ const LogisticsList: React.FC<LogisticsListProps> = ({
                                             >
                                                 {task.showOnBoard ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
                                             </button>
-                                            <button 
-                                                onClick={() => onDelete(task.id)} 
-                                                className="p-1 sm:p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
-                                            >
-                                                <Trash2 className="w-4 h-4" />
-                                            </button>
+                                            {canDeleteTask(task, currentUser) && (
+                                                <button 
+                                                    onClick={() => onDelete(task.id)} 
+                                                    className="p-1 sm:p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
+                                                    title="ลบงานย่อย"
+                                                >
+                                                    <Trash2 className="w-4 h-4" />
+                                                </button>
+                                            )}
                                         </>
                                     )}
                                 </div>

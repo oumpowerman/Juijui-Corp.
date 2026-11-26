@@ -85,6 +85,24 @@ export const useDeadlineRequests = (passedUser?: User) => {
         }
     }, []);
 
+    const fetchTaskNotificationContext = async (taskId: string): Promise<{ title: string; assigneeIds: string[] }> => {
+        try {
+            const { data } = await supabase
+                .from('tasks')
+                .select('title, assignee_ids')
+                .eq('id', taskId)
+                .maybeSingle();
+
+            return {
+                title: data?.title || 'งานกลุ่ม',
+                assigneeIds: Array.isArray(data?.assignee_ids) ? data.assignee_ids.filter(Boolean) : []
+            };
+        } catch (err) {
+            console.warn('[useDeadlineRequests] Failed to fetch task context for notifications:', err);
+            return { title: 'งาน', assigneeIds: [] };
+        }
+    };
+
     // 3. Create a new Request (Member) with Duplicate Guard
     const createRequest = useCallback(async (
         taskId: string,
@@ -110,6 +128,15 @@ export const useDeadlineRequests = (passedUser?: User) => {
                 return {
                     success: false,
                     error: 'งานนี้มีคำขอเลื่อนที่รอพิจารณาอยู่แล้ว สามารถแก้ไขหรือยกเลิกคำขอเดิมได้'
+                };
+            }
+
+            const taskCtx = await fetchTaskNotificationContext(taskId);
+            const isAdminUser = currentUser.role?.toUpperCase() === 'ADMIN';
+            if (!isAdminUser && taskCtx.assigneeIds.length > 0 && !taskCtx.assigneeIds.includes(currentUser.id)) {
+                return {
+                    success: false,
+                    error: 'เฉพาะผู้รับผิดชอบงานนี้หรือ Admin เท่านั้นที่สามารถยื่นคำขอเลื่อนกำหนดส่งได้'
                 };
             }
 
@@ -150,19 +177,43 @@ export const useDeadlineRequests = (passedUser?: User) => {
             });
 
             // Notify chosen Admin or all org Admins
+            const trimmedReason = reason.trim();
             const targetUserIds = approverId ? [approverId] : await fetchOrgAdminIds(currentUser.id);
             if (targetUserIds.length > 0) {
-                const trimmedReason = reason.trim();
                 const notifications = targetUserIds.map(targetId => ({
                     user_id: targetId,
                     type: 'APPROVAL_REQ',
                     title: '📅 คำขอเลื่อนกำหนดส่งงานใหม่',
-                    message: `คุณ ${currentUser.name} ขอเลื่อนกำหนดส่งเป็นวันที่ ${newDateStr}: "${trimmedReason.substring(0, 60)}${trimmedReason.length > 60 ? '...' : ''}"`,
+                    message: `คุณ ${currentUser.name} ขอเลื่อนกำหนดส่งงาน "${taskCtx.title}" เป็นวันที่ ${newDateStr}: "${trimmedReason.substring(0, 60)}${trimmedReason.length > 60 ? '...' : ''}"`,
                     related_id: taskId,
                     link_path: 'ADMIN_DASHBOARD',
                     is_read: false
                 }));
                 await insertAndDispatchNotifications(notifications, {
+                    category: 'DEADLINE_REQ',
+                    senderId: currentUser.id
+                });
+            }
+
+            // Notify group teammates (excluding requester and already-notified admins)
+            const adminNotifiedSet = new Set(targetUserIds);
+            const teammateIds = Array.from(
+                new Set(
+                    taskCtx.assigneeIds.filter(uid => uid && uid !== currentUser.id && !adminNotifiedSet.has(uid))
+                )
+            );
+            if (teammateIds.length > 0) {
+                const teamNotifications = teammateIds.map(uid => ({
+                    user_id: uid,
+                    type: 'INFO',
+                    title: '📅 เพื่อนร่วมทีมขอเลื่อนกำหนดส่ง',
+                    message: `${currentUser.name} ยื่นคำขอเลื่อนกำหนดส่งงาน "${taskCtx.title}" เป็นวันที่ ${newDateStr} (รออนุมัติ)`,
+                    related_id: taskId,
+                    link_path: 'DASHBOARD',
+                    metadata: { taskId, newDate: newDateStr, action: 'REQUESTED' },
+                    is_read: false
+                }));
+                await insertAndDispatchNotifications(teamNotifications, {
                     category: 'DEADLINE_REQ',
                     senderId: currentUser.id
                 });
@@ -182,7 +233,7 @@ export const useDeadlineRequests = (passedUser?: User) => {
         }
     }, [currentUser]);
 
-    // 4. Update an existing PENDING Request (Requester)
+    // 4. Update an existing PENDING Request (Any group assignee or Admin)
     const updateRequest = useCallback(async (
         requestId: string,
         taskId: string,
@@ -194,6 +245,28 @@ export const useDeadlineRequests = (passedUser?: User) => {
 
         try {
             setIsLoading(true);
+
+            // Verify permission: must be ADMIN, group assignee, or original requester
+            const [taskCtx, existingReqRes] = await Promise.all([
+                fetchTaskNotificationContext(taskId),
+                supabase
+                    .from('task_deadline_requests')
+                    .select('requested_by')
+                    .eq('id', requestId)
+                    .maybeSingle()
+            ]);
+
+            const isAdminUser = currentUser.role?.toUpperCase() === 'ADMIN';
+            const isGroupAssignee = taskCtx.assigneeIds.includes(currentUser.id);
+            const isOriginalRequester = existingReqRes.data?.requested_by === currentUser.id;
+
+            if (!isAdminUser && !isGroupAssignee && !isOriginalRequester) {
+                return {
+                    success: false,
+                    error: 'ไม่มีสิทธิ์แก้ไขคำขอนี้ เฉพาะผู้รับผิดชอบงานในกลุ่มหรือ Admin เท่านั้น'
+                };
+            }
+
             const updatePayload: any = {
                 new_deadline: toLocalMidnightISO(newDateStr),
                 reason: reason.trim(),
@@ -228,19 +301,45 @@ export const useDeadlineRequests = (passedUser?: User) => {
                 }
             });
 
+            const trimmedReason = reason.trim();
             const targetUserIds = approverId ? [approverId] : await fetchOrgAdminIds(currentUser.id);
             if (targetUserIds.length > 0) {
-                const trimmedReason = reason.trim();
                 const notifications = targetUserIds.map(targetId => ({
                     user_id: targetId,
                     type: 'APPROVAL_REQ',
                     title: '✏️ แก้ไขคำขอเลื่อนกำหนดส่งงาน',
-                    message: `คุณ ${currentUser.name} อัปเดตคำขอเลื่อนเป็นวันที่ ${newDateStr}: "${trimmedReason.substring(0, 60)}${trimmedReason.length > 60 ? '...' : ''}"`,
+                    message: `คุณ ${currentUser.name} อัปเดตคำขอเลื่อนงาน "${taskCtx.title}" เป็นวันที่ ${newDateStr}: "${trimmedReason.substring(0, 60)}${trimmedReason.length > 60 ? '...' : ''}"`,
                     related_id: taskId,
                     link_path: 'ADMIN_DASHBOARD',
                     is_read: false
                 }));
                 await insertAndDispatchNotifications(notifications, {
+                    category: 'DEADLINE_REQ',
+                    senderId: currentUser.id
+                });
+            }
+
+            // Notify group teammates + original requester (excluding actor and already-notified admins)
+            const adminNotifiedSet = new Set(targetUserIds);
+            const teamRecipients = new Set<string>(taskCtx.assigneeIds);
+            if (existingReqRes.data?.requested_by) {
+                teamRecipients.add(existingReqRes.data.requested_by);
+            }
+            const teammateIds = Array.from(teamRecipients).filter(
+                uid => uid && uid !== currentUser.id && !adminNotifiedSet.has(uid)
+            );
+            if (teammateIds.length > 0) {
+                const teamNotifications = teammateIds.map(uid => ({
+                    user_id: uid,
+                    type: 'INFO',
+                    title: '✏️ เพื่อนร่วมทีมแก้ไขคำขอเลื่อนกำหนดส่ง',
+                    message: `${currentUser.name} แก้ไขคำขอเลื่อนกำหนดส่งงาน "${taskCtx.title}" เป็นวันที่ ${newDateStr}`,
+                    related_id: taskId,
+                    link_path: 'DASHBOARD',
+                    metadata: { taskId, requestId, newDate: newDateStr, action: 'UPDATED' },
+                    is_read: false
+                }));
+                await insertAndDispatchNotifications(teamNotifications, {
                     category: 'DEADLINE_REQ',
                     senderId: currentUser.id
                 });
@@ -255,7 +354,7 @@ export const useDeadlineRequests = (passedUser?: User) => {
         }
     }, [currentUser]);
 
-    // 5. Cancel a PENDING Request (Requester or Admin) - cleans up any legacy duplicates on same task
+    // 5. Cancel a PENDING Request (Any group assignee or Admin) - cleans up any legacy duplicates on same task
     const cancelRequest = useCallback(async (
         requestId: string,
         taskId: string
@@ -264,6 +363,27 @@ export const useDeadlineRequests = (passedUser?: User) => {
 
         try {
             setIsLoading(true);
+
+            // Verify permission: must be ADMIN, group assignee, or original requester
+            const [taskCtx, existingReqRes] = await Promise.all([
+                fetchTaskNotificationContext(taskId),
+                supabase
+                    .from('task_deadline_requests')
+                    .select('requested_by')
+                    .eq('id', requestId)
+                    .maybeSingle()
+            ]);
+
+            const isAdminUser = currentUser.role?.toUpperCase() === 'ADMIN';
+            const isGroupAssignee = taskCtx.assigneeIds.includes(currentUser.id);
+            const isOriginalRequester = existingReqRes.data?.requested_by === currentUser.id;
+
+            if (!isAdminUser && !isGroupAssignee && !isOriginalRequester) {
+                return {
+                    success: false,
+                    error: 'ไม่มีสิทธิ์ยกเลิกคำขอนี้ เฉพาะผู้รับผิดชอบงานในกลุ่มหรือ Admin เท่านั้น'
+                };
+            }
 
             // Attempt delete of pending rows on this task first
             const { data: deletedRows, error: deleteError } = await supabase
@@ -291,13 +411,36 @@ export const useDeadlineRequests = (passedUser?: User) => {
             await supabase.from('task_logs').insert({
                 task_id: taskId,
                 action: 'DEADLINE_EXTENSION_CANCELLED',
-                details: 'ผู้ขอยกเลิกคำขอเลื่อนกำหนดส่งงาน',
+                details: `${currentUser.name} ยกเลิกคำขอเลื่อนกำหนดส่งงาน`,
                 user_id: currentUser.id,
                 metadata: {
                     category: 'DATES',
                     requestId
                 }
             });
+
+            // Notify group teammates + original requester (excluding actor)
+            const teamRecipients = new Set<string>(taskCtx.assigneeIds);
+            if (existingReqRes.data?.requested_by) {
+                teamRecipients.add(existingReqRes.data.requested_by);
+            }
+            const teammateIds = Array.from(teamRecipients).filter(uid => uid && uid !== currentUser.id);
+            if (teammateIds.length > 0) {
+                const teamNotifications = teammateIds.map(uid => ({
+                    user_id: uid,
+                    type: 'INFO',
+                    title: '🗑️ ยกเลิกคำขอเลื่อนกำหนดส่งแล้ว',
+                    message: `${currentUser.name} ยกเลิกคำขอเลื่อนกำหนดส่งงาน "${taskCtx.title}"`,
+                    related_id: taskId,
+                    link_path: 'DASHBOARD',
+                    metadata: { taskId, requestId, action: 'CANCELLED' },
+                    is_read: false
+                }));
+                await insertAndDispatchNotifications(teamNotifications, {
+                    category: 'DEADLINE_REQ',
+                    senderId: currentUser.id
+                });
+            }
 
             return { success: true };
         } catch (err: any) {
@@ -420,12 +563,15 @@ export const useDeadlineRequests = (passedUser?: User) => {
                     });
                 }
             } else {
-                // Collect pending requesters on this task before closing all pending sibling rows
-                const { data: pendingTaskRows } = await supabase
-                    .from('task_deadline_requests')
-                    .select('id, requested_by')
-                    .eq('task_id', taskIdOrGoalId)
-                    .eq('status', 'PENDING');
+                // Collect pending requesters + task assignees before closing all pending sibling rows
+                const [{ data: pendingTaskRows }, taskCtx] = await Promise.all([
+                    supabase
+                        .from('task_deadline_requests')
+                        .select('id, requested_by')
+                        .eq('task_id', taskIdOrGoalId)
+                        .eq('status', 'PENDING'),
+                    fetchTaskNotificationContext(taskIdOrGoalId)
+                ]);
 
                 const { error: reqError } = await supabase
                     .from('task_deadline_requests')
@@ -469,24 +615,25 @@ export const useDeadlineRequests = (passedUser?: User) => {
                     }
                 });
 
-                const requesterIds: string[] = Array.from(
-                    new Set(
-                        (pendingTaskRows || [])
-                            .map((r: any) => r.requested_by)
-                            .filter((id: string) => id && id !== userId)
-                    )
+                // Fan out notification to ALL group assignees + original requester(s), excluding resolving Admin
+                const recipientIds: string[] = Array.from(
+                    new Set([
+                        ...(pendingTaskRows || []).map((r: any) => r.requested_by),
+                        ...taskCtx.assigneeIds
+                    ].filter((id: string) => id && id !== userId))
                 );
 
-                if (requesterIds.length > 0) {
-                    const notifications = requesterIds.map(uid => ({
+                if (recipientIds.length > 0) {
+                    const taskLabel = taskCtx.title ? `"${taskCtx.title}"` : 'งานของคุณ';
+                    const notifications = recipientIds.map(uid => ({
                         user_id: uid,
                         type: 'INFO',
                         title: isApproved ? '✅ อนุมัติการเลื่อนกำหนดส่งงาน' : '❌ ไม่อนุมัติคำขอเลื่อนกำหนดส่งงาน',
                         message: isApproved
-                            ? `คำขอเลื่อนกำหนดส่งงานของคุณได้รับอนุมัติเป็นวันที่ ${newDateStr}`
+                            ? `คำขอเลื่อนกำหนดส่งงาน ${taskLabel} ได้รับอนุมัติเป็นวันที่ ${newDateStr}`
                             : trimmedFeedback
-                                ? `คำขอเลื่อนกำหนดส่งงานของคุณไม่ได้รับอนุมัติ · เหตุผล: ${trimmedFeedback}`
-                                : 'คำขอเลื่อนกำหนดส่งงานของคุณไม่ได้รับอนุมัติ',
+                                ? `คำขอเลื่อนกำหนดส่งงาน ${taskLabel} ไม่ได้รับอนุมัติ · เหตุผล: ${trimmedFeedback}`
+                                : `คำขอเลื่อนกำหนดส่งงาน ${taskLabel} ไม่ได้รับอนุมัติ`,
                         related_id: taskIdOrGoalId,
                         link_path: 'DASHBOARD',
                         metadata: { taskId: taskIdOrGoalId, feedback: trimmedFeedback || undefined },

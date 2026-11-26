@@ -23,6 +23,7 @@ export const TYPE_CONFIG: Record<string, TypeConfig> = {
   'DANGER': { color: '#dc2626', emoji: '🚨', label: 'แจ้งเตือนอันตราย' },
   'ATTENDANCE_ALERT': { color: '#4f46e5', emoji: '⏰', label: 'ระบบลงเวลาทำงาน' },
   'CONTENT_PLANNER_ALERT': { color: '#8b5cf6', emoji: '🎬', label: 'Content Planner' },
+  'TASK_DELETED': { color: '#e11d48', emoji: '🗑️', label: 'มีการลบงาน' },
 };
 
 export function getSupabaseAdminClient() {

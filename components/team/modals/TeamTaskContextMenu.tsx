@@ -4,6 +4,8 @@ import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import { Edit3, Copy, Trash2, Send } from 'lucide-react';
 import { Task } from '../../../types';
 import { isTaskCompleted } from '../../../constants';
+import { useUserSession } from '../../../context/UserSessionContext';
+import { canDeleteTask } from '../../../utils/taskPermissions';
 
 export interface TeamTaskContextMenuState {
     x: number;
@@ -56,7 +58,12 @@ export const TeamTaskContextMenu: React.FC<TeamTaskContextMenuProps> = ({
     onDelete,
     onSubmitQC,
 }) => {
+    const { currentUserProfile } = useUserSession();
     const [coords, setCoords] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
+
+    const canDeleteCurrentTask = Boolean(
+        menuState?.task && canDeleteTask(menuState.task, currentUserProfile)
+    );
 
     const showSubmitQC = Boolean(
         onSubmitQC &&
@@ -68,7 +75,7 @@ export const TeamTaskContextMenu: React.FC<TeamTaskContextMenuProps> = ({
         if (!menuState) return;
 
         const menuWidth = 220;
-        const menuHeight = showSubmitQC ? 225 : 175;
+        const menuHeight = (showSubmitQC ? 225 : 175) - (canDeleteCurrentTask ? 0 : 48);
         const padding = 12;
 
         const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024;
@@ -84,7 +91,7 @@ export const TeamTaskContextMenu: React.FC<TeamTaskContextMenuProps> = ({
         );
 
         setCoords({ left: clampedLeft, top: clampedTop });
-    }, [menuState, showSubmitQC]);
+    }, [menuState, showSubmitQC, canDeleteCurrentTask]);
 
     useEffect(() => {
         if (!menuState) return;
@@ -195,22 +202,26 @@ export const TeamTaskContextMenu: React.FC<TeamTaskContextMenuProps> = ({
                                 <span>คัดลอกงาน (Duplicate)</span>
                             </button>
 
-                            <div className="my-1 border-t border-slate-100" />
+                            {canDeleteCurrentTask && (
+                                <>
+                                    <div className="my-1 border-t border-slate-100" />
 
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    const targetTask = menuState.task;
-                                    onClose();
-                                    onDelete(targetTask);
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50/90 rounded-xl transition-colors text-left"
-                            >
-                                <span className="w-6 h-6 rounded-lg bg-rose-50 text-rose-500 border border-rose-100 flex items-center justify-center shrink-0">
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                </span>
-                                <span>ลบงาน (Delete)</span>
-                            </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const targetTask = menuState.task;
+                                            onClose();
+                                            onDelete(targetTask);
+                                        }}
+                                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50/90 rounded-xl transition-colors text-left"
+                                    >
+                                        <span className="w-6 h-6 rounded-lg bg-rose-50 text-rose-500 border border-rose-100 flex items-center justify-center shrink-0">
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                        </span>
+                                        <span>ลบงาน (Delete)</span>
+                                    </button>
+                                </>
+                            )}
                         </div>
                     </motion.div>
                 </div>

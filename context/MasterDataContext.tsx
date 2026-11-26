@@ -4,7 +4,13 @@ import { MasterDataContextType } from './master/types';
 import { checkAndHealVersions } from './master/masterVersionSync';
 import { useMasterOptionsDomain, getOptionsVersionCacheKey } from './master/useMasterOptionsDomain';
 import { useChannelsDomain, getChannelsVersionCacheKey, mapChannel } from './master/useChannelsDomain';
-import { useInventoryDomain, getInventoryVersionCacheKey, mapInventoryItem } from './master/useInventoryDomain';
+import {
+    useInventoryDomain,
+    getInventoryCacheKey,
+    getInventoryVersionCacheKey,
+    getInventoryFetchedAtCacheKey,
+    mapInventoryItem
+} from './master/useInventoryDomain';
 import { useCalendarMasterDomain } from './master/useCalendarMasterDomain';
 import { getActiveOrgIdSync, getOrgChannelName } from '../lib/tenantStorage';
 
@@ -119,8 +125,8 @@ export const MasterDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                     if (localStorage.getItem(invVerKey) !== remoteVersion) {
                         triggerDebouncedHealing('inventory', () => {
                             if (localStorage.getItem(invVerKey) !== remoteVersion) {
-                                console.log('🔄 Master Data: Inventory Delta missed, healing with full fetch...');
-                                handlersRef.current.fetchAllMasterData();
+                                console.log('🔄 Master Data: Inventory Delta missed, healing inventory from remote...');
+                                handlersRef.current.inventoryDomain.refreshInventory(true);
                             }
                         });
                     }
@@ -162,7 +168,17 @@ export const MasterDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         const inventoryChannel = supabase.channel(getOrgChannelName('global-inventory-items', activeOrgId))
             .on('postgres_changes', { event: '*', schema: 'public', table: 'inventory_items' }, (payload) => {
                 const { inventoryDomain: invDomain } = handlersRef.current;
+                const eventOrgId = (payload.new as any)?.org_id || (payload.old as any)?.org_id;
+                if (eventOrgId && activeOrgId && eventOrgId !== activeOrgId) {
+                    return;
+                }
                 if (!invDomain.isMutatingInventoryCache.current) {
+                    const hasHydratedCache = !!localStorage.getItem(getInventoryCacheKey(activeOrgId));
+                    if (!hasHydratedCache) {
+                        console.log(`🔄 Master Data: Remote inventory ${payload.eventType} on cold cache, refreshing full inventory...`);
+                        invDomain.refreshInventory(true);
+                        return;
+                    }
                     console.log(`🔄 Master Data: Remote inventory ${payload.eventType} detected, syncing delta...`);
                     if (payload.eventType === 'DELETE') {
                         invDomain.updateInventoryLocalCache('DELETE', payload.old.id, true);
@@ -206,6 +222,7 @@ export const MasterDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             try {
                 localStorage.removeItem(getOptionsVersionCacheKey(nextOrgId));
                 localStorage.removeItem(getInventoryVersionCacheKey(nextOrgId));
+                localStorage.removeItem(getInventoryFetchedAtCacheKey(nextOrgId));
                 localStorage.removeItem(getChannelsVersionCacheKey(nextOrgId));
             } catch {
                 // Ignore storage errors
@@ -224,8 +241,10 @@ export const MasterDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         inventoryItems: inventoryDomain.inventoryItems,
         channels: channelsDomain.channels,
         isLoading,
+        isInventoryRefreshing: inventoryDomain.isInventoryRefreshing,
         fetchMasterOptions: fetchAllMasterData,
         fetchChannels: fetchAllMasterData,
+        refreshInventory: inventoryDomain.refreshInventory,
         addMasterOption: masterOptionsDomain.addMasterOption,
         updateMasterOption: masterOptionsDomain.updateMasterOption,
         deleteMasterOption: masterOptionsDomain.deleteMasterOption,
@@ -248,6 +267,8 @@ export const MasterDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         calendarDomain.annualHolidays,
         calendarDomain.calendarExceptions,
         inventoryDomain.inventoryItems,
+        inventoryDomain.isInventoryRefreshing,
+        inventoryDomain.refreshInventory,
         inventoryDomain.addInventoryItem,
         inventoryDomain.updateInventoryItem,
         inventoryDomain.deleteInventoryItem,

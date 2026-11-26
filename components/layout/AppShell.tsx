@@ -127,7 +127,7 @@ const AppShell: React.FC<AppShellProps> = ({
     const isDarkTheme = currentView === 'QUALITY_GATE' || currentView === 'GOALS' || (currentView === 'CHANNELS' && activeBgTheme === 'midnight-studio');
 
     return (
-        <div className={`flex h-[100dvh] overflow-hidden font-sans transition-colors duration-500 ${
+        <div className={`flex h-[100dvh] w-full max-w-full overflow-hidden font-sans transition-colors duration-500 ${
             isDarkTheme 
                 ? 'bg-[#0B0F19] text-white' 
                 : currentView === 'CHANNELS' && activeBgTheme === 'creator-vibrant'
@@ -157,7 +157,7 @@ const AppShell: React.FC<AppShellProps> = ({
             <main className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
                 <div id="app-shell-bg-portal" className="fixed inset-0 pointer-events-none z-0 overflow-hidden" />
                 <SubscriptionGateOverlay />
-                <div className={`relative z-10 flex-1 min-h-0 ${currentView === 'CHAT' ? 'p-0 overflow-hidden flex flex-col' : isEdgeToEdgeView ? 'p-0 overflow-auto flex flex-col scrollbar-hide' : 'p-4 md:p-6 pb-24 lg:pb-6 overflow-auto scrollbar-hide'}`}>
+                <div className={`relative z-10 flex-1 min-h-0 min-w-0 ${currentView === 'CHAT' ? 'p-0 overflow-hidden flex flex-col' : isEdgeToEdgeView ? 'p-0 overflow-y-auto overflow-x-hidden flex flex-col scrollbar-hide' : 'p-4 md:p-6 pb-24 lg:pb-6 overflow-y-auto overflow-x-hidden scrollbar-hide'}`}>
                     {children}
                 </div>
             </main>

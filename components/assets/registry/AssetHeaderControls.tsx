@@ -1,6 +1,6 @@
 
 import React, { useRef, useMemo, useState } from 'react';
-import { Search, Hash, Check, Upload, Download, Loader2, AlertTriangle, List, LayoutGrid, Plus, ChevronLeft, CheckSquare, X } from 'lucide-react';
+import { Search, Hash, Check, Upload, Download, Loader2, AlertTriangle, List, LayoutGrid, Plus, ChevronLeft, CheckSquare, X, RefreshCw } from 'lucide-react';
 import { useToast } from '../../../context/ToastContext';
 
 interface AssetHeaderControlsProps {
@@ -17,6 +17,8 @@ interface AssetHeaderControlsProps {
     setExpandedStack: (val: string | null) => void;
     onImport: (items: any[]) => Promise<boolean>;
     onCreate: () => void;
+    onRefresh?: () => Promise<void> | void;
+    isRefreshing?: boolean;
     isSelectionMode: boolean; 
     setIsSelectionMode: (val: boolean) => void; 
 }
@@ -27,7 +29,7 @@ const AssetHeaderControls: React.FC<AssetHeaderControlsProps> = ({
     showIncompleteOnly, setShowIncompleteOnly,
     viewMode, setViewMode,
     expandedStack, setExpandedStack,
-    onImport, onCreate,
+    onImport, onCreate, onRefresh, isRefreshing = false,
     isSelectionMode, setIsSelectionMode
 }) => {
     const { showToast } = useToast();
@@ -245,9 +247,21 @@ const AssetHeaderControls: React.FC<AssetHeaderControlsProps> = ({
                     </div>
                 )}
 
+                {onRefresh && (
+                    <button
+                        type="button"
+                        onClick={() => onRefresh()}
+                        disabled={isRefreshing}
+                        className="p-3 rounded-2xl border-2 bg-white/80 border-purple-100 text-purple-500 hover:bg-purple-50 hover:text-purple-700 hover:border-purple-200 transition-all cute-3d-button disabled:opacity-60"
+                        title="รีเฟรชข้อมูลทรัพย์สินจากเซิร์ฟเวอร์"
+                    >
+                        <RefreshCw className={`w-5 h-5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                    </button>
+                )}
+
                 <button 
                     onClick={() => setShowIncompleteOnly(!showIncompleteOnly)}
-                    className={`p-3 rounded-2xl border-2 flex items-center gap-2 text-sm font-black transition-all cute-3d-button ${showIncompleteOnly ? 'bg-orange-100 border-orange-300 text-orange-600 animate-pulse' : 'bg-white/80 border-purple-100 text-purple-400 hover:bg-purple-50 hover:text-purple-600'}`}
+                    className={`p-3 rounded-2xl border-2 flex items-center gap-2 text-sm font-bold transition-all cute-3d-button ${showIncompleteOnly ? 'bg-orange-100 border-orange-300 text-orange-600 animate-pulse' : 'bg-white/80 border-purple-100 text-purple-400 hover:bg-purple-50 hover:text-purple-600'}`}
                     title="แสดงเฉพาะที่ข้อมูลไม่ครบ"
                 >
                     <AlertTriangle className="w-5 h-5" />

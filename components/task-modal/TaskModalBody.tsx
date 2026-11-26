@@ -32,7 +32,7 @@ interface TaskModalBodyProps {
     // Handlers
     onSave: (task: Task) => void;
     onUpdate?: (task: Task) => void;
-    onDelete?: (taskId: string, taskType?: TaskType) => void;
+    onDelete?: (taskId: string, taskType?: TaskType) => Promise<boolean | void> | boolean | void;
     onClose: () => void;
     onOpenTask?: (task: Task, currentViewMode?: string) => void;
     updateScript: (id: string, updates: Partial<Script>) => Promise<any>;

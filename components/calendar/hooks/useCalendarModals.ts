@@ -118,14 +118,8 @@ export const useCalendarModals = ({
 
   const handleContextDelete = useCallback(async (task: Task) => {
     if (!onDeleteTask) return;
-    const confirmed = await showConfirm(
-      `ต้องการลบงาน "${task.title}" ใช่หรือไม่?`,
-      'ยืนยันการลบงาน'
-    );
-    if (confirmed) {
-      onDeleteTask(task.id, task.type === 'CONTENT' ? 'CONTENT' : 'TASK');
-    }
-  }, [onDeleteTask, showConfirm]);
+    await onDeleteTask(task.id, task.type === 'CONTENT' ? 'CONTENT' : 'TASK');
+  }, [onDeleteTask]);
 
   return {
     // Delay Modal

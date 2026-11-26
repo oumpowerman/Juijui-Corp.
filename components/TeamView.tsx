@@ -303,14 +303,8 @@ const TeamView: React.FC<TeamViewProps> = ({
 
   const handleContextDelete = useCallback(async (task: Task) => {
       if (!onDeleteTask) return;
-      const confirmed = await showConfirm(
-          `คุณต้องการลบงาน "${task.title}" ใช่หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้`,
-          'ยืนยันการลบงาน'
-      );
-      if (confirmed) {
-          onDeleteTask(task.id, task.type === 'CONTENT' ? 'CONTENT' : 'TASK');
-      }
-  }, [onDeleteTask, showConfirm]);
+      await onDeleteTask(task.id, task.type === 'CONTENT' ? 'CONTENT' : 'TASK');
+  }, [onDeleteTask]);
 
   // --- Handlers ---
   const nextWeek = () => setCurrentDate(prev => addWeeks(prev, 1));
@@ -346,31 +340,25 @@ const TeamView: React.FC<TeamViewProps> = ({
 
   const variants = {
     enter: (direction: number) => ({
-      x: direction > 0 ? 50 : -50,
-      opacity: 0,
-      scale: 0.98,
-      filter: 'blur(10px)'
+      x: direction > 0 ? 24 : -24,
+      opacity: 0
     }),
     center: {
       zIndex: 20,
       x: 0,
-      opacity: 1,
-      scale: 1,
-      filter: 'blur(0px)'
+      opacity: 1
     },
     exit: (direction: number) => ({
       zIndex: 0,
-      x: direction < 0 ? 50 : -50,
-      opacity: 0,
-      scale: 0.98,
-      filter: 'blur(10px)'
+      x: direction < 0 ? 24 : -24,
+      opacity: 0
     })
   };
 
   return (
-    <AppBackground theme={bgTheme} pattern="grid" className="min-h-screen p-8 space-y-6 animate-in fade-in duration-500 pb-20 transition-colors duration-1000 relative z-10">
+    <AppBackground theme={bgTheme} pattern="grid" className="min-h-screen w-full max-w-full overflow-x-hidden p-4 sm:p-6 md:p-8 space-y-6 animate-in fade-in duration-500 pb-20 transition-colors duration-1000 relative z-10">
       
-      <div className="relative z-10 space-y-6">
+      <div className="relative z-10 space-y-6 w-full min-w-0">
         <MentorTip moduleId="TEAM" />
         
         {/* Header */}
@@ -396,10 +384,9 @@ const TeamView: React.FC<TeamViewProps> = ({
             exit="exit"
             transition={{
               x: { type: "spring", stiffness: 300, damping: 30 },
-              opacity: { duration: 0.3 },
-              filter: { duration: 0.3 }
+              opacity: { duration: 0.25 }
             }}
-            className="space-y-6 relative z-20"
+            className="space-y-6 relative z-20 w-full min-w-0"
           >
             {viewMode === 'TEAM' ? (
               <>

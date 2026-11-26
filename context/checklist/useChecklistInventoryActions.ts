@@ -2,12 +2,16 @@ import { useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { InventoryItem } from '../../types';
 import { useToast } from '../ToastContext';
-import { useGlobalDialog } from '../GlobalDialogContext';
+import { useMasterData } from '../../hooks/useMasterData';
 import { getOrgStoragePath } from '../../lib/tenantStorage';
 
 export const useChecklistInventoryActions = () => {
     const { showToast } = useToast();
-    const { showConfirm } = useGlobalDialog();
+    const {
+        addInventoryItem,
+        updateInventoryItem,
+        deleteInventoryItem
+    } = useMasterData();
 
     const handleAddInventoryItem = useCallback(
         async (
@@ -35,7 +39,7 @@ export const useChecklistInventoryActions = () => {
                     imageUrl = urlData.publicUrl;
                 }
 
-                const { error } = await supabase.from('inventory_items').insert({
+                const ok = await addInventoryItem({
                     name,
                     description,
                     category_id: categoryId,
@@ -46,16 +50,18 @@ export const useChecklistInventoryActions = () => {
                     quantity: 1
                 });
 
-                if (error) throw error;
+                if (!ok) {
+                    throw new Error('ไม่สามารถบันทึกข้อมูลลงคลังอุปกรณ์ได้');
+                }
                 showToast('เพิ่มเข้าคลังอุปกรณ์แล้ว ✅', 'success');
                 return true;
             } catch (err: any) {
                 console.error('Add inventory error:', err);
-                showToast('เพิ่มเข้าคลังไม่สำเร็จ: ' + err.message, 'error');
+                showToast('เพิ่มเข้าคลังไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'error');
                 return false;
             }
         },
-        [showToast]
+        [addInventoryItem, showToast]
     );
 
     const handleUpdateInventoryItem = useCallback(
@@ -82,46 +88,45 @@ export const useChecklistInventoryActions = () => {
                 }
 
                 const payload: any = {
+                    id,
                     name: updates.name,
                     description: updates.description,
                     category_id: updates.categoryId
                 };
-                if (imageUrl) payload.image_url = imageUrl;
-                if (updates.assetGroup) payload.asset_group = updates.assetGroup;
+                if (imageUrl !== undefined) payload.image_url = imageUrl;
+                if (updates.assetGroup !== undefined) payload.asset_group = updates.assetGroup;
 
-                const { error } = await supabase
-                    .from('inventory_items')
-                    .update(payload)
-                    .eq('id', id);
-                if (error) throw error;
+                const ok = await updateInventoryItem(payload);
+                if (!ok) {
+                    throw new Error('ไม่สามารถอัปเดตข้อมูลในคลังอุปกรณ์ได้');
+                }
                 showToast('แก้ไขข้อมูลเรียบร้อย ✅', 'success');
                 return true;
             } catch (err: any) {
-                console.error(err);
-                showToast('แก้ไขไม่สำเร็จ: ' + err.message, 'error');
+                console.error('Update inventory error:', err);
+                showToast('แก้ไขไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'error');
                 return false;
             }
         },
-        [showToast]
+        [updateInventoryItem, showToast]
     );
 
     const handleDeleteInventoryItem = useCallback(
-        async (id: string): Promise<void> => {
-            const confirmed = await showConfirm('ลบรายการนี้ออกจากคลังถาวร?', 'ยืนยันการลบ');
-            if (confirmed) {
-                try {
-                    const { error } = await supabase
-                        .from('inventory_items')
-                        .delete()
-                        .eq('id', id);
-                    if (error) throw error;
-                    showToast('ลบจากคลังแล้ว', 'info');
-                } catch (err) {
-                    console.error(err);
+        async (id: string): Promise<boolean> => {
+            try {
+                const ok = await deleteInventoryItem(id);
+                if (!ok) {
+                    throw new Error('ไม่สามารถลบรายการออกจากคลังได้');
                 }
+                showToast('ลบจากคลังแล้ว', 'info');
+                return true;
+            } catch (err: any) {
+                console.error('Delete inventory error:', err);
+                showToast('ลบไม่สำเร็จ: ' + (err?.message || 'เกิดข้อผิดพลาด'), 'error');
+                return false;
             }
         },
-        [showConfirm, showToast]
+        [deleteInventoryItem, showToast]
     );
 
     return {

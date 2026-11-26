@@ -234,19 +234,13 @@ const MyWorkBoard: React.FC<MyWorkBoardProps> = ({
     }, [users]);
 
     const handleContextDelete = useCallback(async (task: Task) => {
-        const confirmed = await showConfirm(
-            `ต้องการลบงาน "${task.title}" ใช่หรือไม่?`,
-            'ยืนยันการลบงาน'
-        );
-        if (!confirmed) return;
-
         const resolvedType: 'CONTENT' | 'TASK' = task.type === 'CONTENT' ? 'CONTENT' : 'TASK';
         if (onDeleteTask) {
-            onDeleteTask(task.id, resolvedType);
+            await onDeleteTask(task.id, resolvedType);
         } else {
-            await handleDeleteTask(task.id, resolvedType);
+            await handleDeleteTask(task.id, resolvedType, { taskSnapshot: task });
         }
-    }, [showConfirm, onDeleteTask, handleDeleteTask]);
+    }, [onDeleteTask, handleDeleteTask]);
 
     const handleDropTask = async (taskId: string, targetType: ColumnType) => {
         const task = tasks.find(t => t.id === taskId);

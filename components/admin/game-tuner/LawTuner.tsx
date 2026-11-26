@@ -447,6 +447,7 @@ const LawTuner: React.FC<LawTunerProps> = ({
                 {/* SUBTAB 2: DUTY & TASKS */}
                 {subTab === 'DUTY_TASKS' && (
                     <DutyTasksTab 
+                        localConfig={localConfig}
                         handleChange={handleChange}
                         getFilteredGroupItems={getFilteredGroupItems}
                         searchTerm={searchTerm}

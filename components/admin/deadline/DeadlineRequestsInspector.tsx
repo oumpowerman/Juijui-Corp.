@@ -11,7 +11,8 @@ import {
     CheckCircle,
     XCircle,
     Info,
-    Loader2
+    Loader2,
+    Users
 } from 'lucide-react';
 import DatePickerModal, { formatDisplayDate } from '../../ui/DatePickerModal';
 import { getCalendarDayDiff, parseLocalYMD, toLocalYMD } from '../../../utils/dateUtils';
@@ -22,6 +23,7 @@ interface DeadlineRequestsInspectorProps {
         requester: any;
         activeTasks: any[];
         parentTask: any;
+        groupAssignees?: User[];
         diffDays: number;
         workloadRank: string;
     } | null;
@@ -189,9 +191,19 @@ const DeadlineRequestsInspector: React.FC<DeadlineRequestsInspectorProps> = ({
                             {/* Task / Goal Context & Dates */}
                             <div className="bg-white border border-slate-200/80 rounded-2xl p-4 space-y-2.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                                    <span className="font-semibold text-indigo-700">
-                                        {selectedReq.requestType === 'GOAL' ? 'เป้าหมาย (Goal)' : 'งานทั่วไป (Task)'}
-                                    </span>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="font-semibold text-indigo-700">
+                                            {selectedReq.requestType === 'GOAL' ? 'เป้าหมาย (Goal)' : 'งานทั่วไป (Task)'}
+                                        </span>
+                                        {selectedReq.requestType !== 'GOAL' &&
+                                            ((insights?.groupAssignees && insights.groupAssignees.length > 1) ||
+                                                insights?.parentTask?.assigneeType === 'TEAM') && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                                                    <Users className="w-3 h-3" />
+                                                    งานกลุ่ม ({insights?.groupAssignees?.length || 0} คน)
+                                                </span>
+                                            )}
+                                    </div>
                                     <span className="tabular-nums">
                                         กำหนดส่งเดิม: <strong className="text-slate-800">{originalDeadline ? formatDisplayDate(originalDeadline) : '-'}</strong>
                                     </span>
@@ -202,6 +214,54 @@ const DeadlineRequestsInspector: React.FC<DeadlineRequestsInspectorProps> = ({
                                 <p className="text-xs text-slate-600 tabular-nums">
                                     วันที่พนักงานขอเลื่อนไป: <strong className="text-indigo-700">{formatDisplayDate(selectedReq.newDeadline)}</strong>
                                 </p>
+
+                                {/* Group Members Visibility Strip */}
+                                {selectedReq.requestType !== 'GOAL' &&
+                                    insights?.groupAssignees &&
+                                    insights.groupAssignees.length > 1 && (
+                                        <div className="pt-2.5 mt-1 border-t border-slate-100 space-y-2">
+                                            <div className="flex items-center justify-between text-[11px] text-slate-500">
+                                                <span className="font-semibold text-slate-600 flex items-center gap-1.5">
+                                                    <Users className="w-3.5 h-3.5 text-emerald-600" />
+                                                    สมาชิกผู้รับผิดชอบร่วมกันในงานนี้ (ทุกคนจะได้รับแจ้งเตือนผลการพิจารณา)
+                                                </span>
+                                            </div>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {insights.groupAssignees.map((member) => {
+                                                    const isReqUser = member.id === selectedReq.requestedBy;
+                                                    return (
+                                                        <div
+                                                            key={member.id}
+                                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs ${
+                                                                isReqUser
+                                                                    ? 'bg-indigo-50/80 border-indigo-200 text-indigo-800 font-semibold'
+                                                                    : 'bg-slate-50 border-slate-200/80 text-slate-700 font-medium'
+                                                            }`}
+                                                        >
+                                                            {member.avatarUrl ? (
+                                                                <img
+                                                                    src={member.avatarUrl}
+                                                                    alt={member.name}
+                                                                    referrerPolicy="no-referrer"
+                                                                    className="w-4 h-4 rounded-full object-cover border border-white shrink-0"
+                                                                />
+                                                            ) : (
+                                                                <span className="w-4 h-4 rounded-full bg-indigo-100 text-indigo-700 text-[9px] font-bold flex items-center justify-center shrink-0">
+                                                                    {member.name?.charAt(0) || '?'}
+                                                                </span>
+                                                            )}
+                                                            <span className="truncate max-w-[140px]">{member.name}</span>
+                                                            {isReqUser && (
+                                                                <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-white/90 border border-indigo-200 text-indigo-600 font-semibold">
+                                                                    ผู้ขอ
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
                             </div>
 
                             {/* Employee Reason */}

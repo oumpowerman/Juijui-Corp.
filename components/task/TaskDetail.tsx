@@ -13,6 +13,7 @@ import { supabase } from '../../lib/supabase';
 import TaskDetailHeader from './detail/TaskDetailHeader';
 import TaskInfoView from './detail/TaskInfoView';
 import QCSubmissionModal from './QCSubmissionModal';
+import { canDeleteTask } from '../../utils/taskPermissions';
 
 interface TaskDetailProps {
     task: Task;
@@ -39,6 +40,7 @@ const TaskDetail: React.FC<TaskDetailProps> = ({
 
     const isAdmin = currentUser?.role === 'ADMIN';
     const isAssigneeOrOwner = (currentUser && (task.assigneeIds || []).includes(currentUser.id)) || isAdmin;
+    const canDelete = Boolean(onDelete && canDeleteTask(task, currentUser));
     const isDone = isTaskCompleted(task.status);
     const isWaiting = task.status === 'WAITING';
     const canSubmitQC = Boolean(isAssigneeOrOwner && !isDone && !isWaiting);
@@ -90,15 +92,9 @@ const TaskDetail: React.FC<TaskDetailProps> = ({
         transition: { type: 'spring', stiffness: 400, damping: 12 }
     } as const;
 
-    const handleDeleteClick = async () => {
-        if (!onDelete) return;
-        const confirm = await showConfirm(
-            `คุณแน่ใจว่าต้องการลบรายการ "${task.title}" หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้`,
-            'ยืนยันการลบรายการ'
-        );
-        if (confirm) {
-            onDelete();
-        }
+    const handleDeleteClick = () => {
+        if (!onDelete || !canDelete) return;
+        onDelete();
     };
 
     const handleOpenQCModal = async () => {
@@ -157,6 +153,7 @@ const TaskDetail: React.FC<TaskDetailProps> = ({
                 setIsExpanded={setIsHeaderExpanded}
                 onEdit={onEdit}
                 onDeleteClick={handleDeleteClick}
+                canDelete={canDelete}
             />
 
             <TaskInfoView

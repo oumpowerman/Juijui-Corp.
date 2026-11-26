@@ -1,5 +1,6 @@
 
 import React, { createContext, useContext, useState, useCallback } from 'react';
+import type { DeleteTaskReasonPrompt } from '../components/task/DeleteTaskReasonModal';
 
 type DialogType = 'alert' | 'confirm' | 'success' | 'error' | 'prompt';
 
@@ -15,14 +16,23 @@ interface DialogState {
     onCancel?: () => void;
 }
 
+interface DeleteTaskDialogState {
+    isOpen: boolean;
+    prompt: DeleteTaskReasonPrompt | null;
+    onConfirm?: (reason: string) => void;
+    onCancel?: () => void;
+}
+
 interface GlobalDialogContextType {
     dialogState: DialogState;
+    deleteTaskDialogState: DeleteTaskDialogState;
     isLoading: boolean;
     loadingMessage?: string;
     showAlert: (message: string, title?: string) => Promise<void>;
     showSuccess: (message: string, title?: string, isCelebrate?: boolean) => Promise<void>;
     showConfirm: (message: string, title?: string, isDanger?: boolean) => Promise<boolean>;
     showPrompt: (message: string, defaultValue?: string, title?: string) => Promise<string | null>;
+    showDeleteTaskReason: (prompt: DeleteTaskReasonPrompt) => Promise<string | null>;
     showLoading: (message?: string) => void;
     hideLoading: () => void;
     closeDialog: () => void;
@@ -35,6 +45,10 @@ export const GlobalDialogProvider: React.FC<{ children: React.ReactNode }> = ({ 
         isOpen: false,
         type: 'alert',
         message: '',
+    });
+    const [deleteTaskDialogState, setDeleteTaskDialogState] = useState<DeleteTaskDialogState>({
+        isOpen: false,
+        prompt: null,
     });
     const [isLoading, setIsLoading] = useState(false);
     const [loadingMessage, setLoadingMessage] = useState<string | undefined>(undefined);
@@ -124,15 +138,34 @@ export const GlobalDialogProvider: React.FC<{ children: React.ReactNode }> = ({ 
         });
     }, []);
 
+    const showDeleteTaskReason = useCallback((prompt: DeleteTaskReasonPrompt) => {
+        return new Promise<string | null>((resolve) => {
+            setDeleteTaskDialogState({
+                isOpen: true,
+                prompt,
+                onConfirm: (reason: string) => {
+                    resolve(reason);
+                    setDeleteTaskDialogState(prev => ({ ...prev, isOpen: false }));
+                },
+                onCancel: () => {
+                    resolve(null);
+                    setDeleteTaskDialogState(prev => ({ ...prev, isOpen: false }));
+                },
+            });
+        });
+    }, []);
+
     return (
         <GlobalDialogContext.Provider value={{ 
-            dialogState, 
+            dialogState,
+            deleteTaskDialogState,
             isLoading, 
             loadingMessage,
             showAlert, 
             showSuccess,
             showConfirm, 
-            showPrompt, 
+            showPrompt,
+            showDeleteTaskReason,
             showLoading,
             hideLoading,
             closeDialog 

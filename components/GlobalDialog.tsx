@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { X, AlertCircle, CheckCircle2, HelpCircle, Info, MessageSquare, Loader2, Trophy, Sparkles } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useGlobalDialog } from '../context/GlobalDialogContext';
+import DeleteTaskReasonModal from './task/DeleteTaskReasonModal';
 
 const SparkleStar = ({ delay, left, top, size }: { delay: number; left: string; top: string; size: number }) => (
     <motion.div
@@ -53,7 +54,7 @@ const RotatingGlow = () => (
 );
 
 const GlobalDialog: React.FC = () => {
-    const { dialogState, closeDialog, isLoading, loadingMessage } = useGlobalDialog();
+    const { dialogState, deleteTaskDialogState, closeDialog, isLoading, loadingMessage } = useGlobalDialog();
     const [inputValue, setInputValue] = useState('');
 
     useEffect(() => {
@@ -270,7 +271,17 @@ const GlobalDialog: React.FC = () => {
         </>
     );
 
-    return createPortal(dialogContent, document.body);
+    return (
+        <>
+            {createPortal(dialogContent, document.body)}
+            <DeleteTaskReasonModal
+                isOpen={deleteTaskDialogState.isOpen}
+                prompt={deleteTaskDialogState.prompt}
+                onConfirm={(reason) => deleteTaskDialogState.onConfirm?.(reason)}
+                onCancel={() => deleteTaskDialogState.onCancel?.()}
+            />
+        </>
+    );
 };
 
 export default GlobalDialog;

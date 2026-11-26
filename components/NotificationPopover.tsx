@@ -14,6 +14,7 @@ interface NotificationPopoverProps {
     notifications: AppNotification[];
     tasks: Task[];
     onOpenTask: (taskOrId: Task | string) => void;
+    onOpenReview?: (taskId: string) => void;
     onOpenSettings: () => void;
     onDismiss?: (id: string) => void;
     onMarkRead?: (id: string) => void;
@@ -31,7 +32,7 @@ interface NotificationPopoverProps {
 }
 
 const NotificationPopover: React.FC<NotificationPopoverProps> = ({ 
-    isOpen, onClose, notifications, tasks, onOpenTask, onOpenSettings, onDismiss, onMarkRead, onMarkAllRead, onNavigate,
+    isOpen, onClose, notifications, tasks, onOpenTask, onOpenReview, onOpenSettings, onDismiss, onMarkRead, onMarkAllRead, onNavigate, onViewDetail,
     onApproveLeave, onRejectLeave, leaveRequests = []
 }) => {
     const { showAlert } = useGlobalDialog();
@@ -49,6 +50,15 @@ const NotificationPopover: React.FC<NotificationPopoverProps> = ({
         // 1. Mark notification as read immediately
         if (onMarkRead && notification.id) {
             onMarkRead(notification.id);
+        }
+
+        // 1.5 Deleted Task Audit Snapshot -> open detail modal directly (avoid dead task links)
+        if (notification.type === 'TASK_DELETED') {
+            if (onViewDetail) {
+                onViewDetail(notification);
+            }
+            onClose();
+            return;
         }
 
         const notifId = notification.id || '';
@@ -168,12 +178,11 @@ const NotificationPopover: React.FC<NotificationPopoverProps> = ({
             return;
         }
 
-        // 11. Quality Gate
+        // 11. Quality Gate -> Open Quick Review Modal instead of TaskModal
         if (actionLink === 'QUALITY_GATE') {
-            onNavigate('QUALITY_GATE', rawId ? { openTaskId: rawId } : undefined);
-            if (rawId) {
-                const existingTask = tasks.find(t => t.id === rawId);
-                onOpenTask(existingTask || rawId);
+            onNavigate('QUALITY_GATE', rawId ? { reviewTaskId: rawId } : undefined);
+            if (rawId && onOpenReview) {
+                onOpenReview(rawId);
             }
             onClose();
             return;
@@ -272,7 +281,7 @@ const NotificationPopover: React.FC<NotificationPopoverProps> = ({
     const portalRoot = document.getElementById('portal-root') || document.body;
 
     // Calc Counts for Badges
-    const urgentCount = notifications.filter(n => (n.type === 'OVERDUE' || n.type === 'GAME_PENALTY' || n.actionLink === 'COMPANY_CHECKLIST') && !n.isRead).length;
+    const urgentCount = notifications.filter(n => (n.type === 'OVERDUE' || n.type === 'GAME_PENALTY' || n.type === 'TASK_DELETED' || n.actionLink === 'COMPANY_CHECKLIST') && !n.isRead).length;
     const peopleCount = notifications.filter(n => (n.type === 'APPROVAL_REQ') && !n.isRead).length;
 
     return createPortal(

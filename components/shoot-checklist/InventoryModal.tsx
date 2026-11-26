@@ -1,7 +1,7 @@
 
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, X, Search, Box, Trash2, Edit2, Info, Check, Image as ImageIcon, LayoutGrid, List as ListIcon, Filter } from 'lucide-react';
+import { Plus, X, Search, Box, Trash2, Edit2, Info, Check, Image as ImageIcon, LayoutGrid, List as ListIcon, Filter, RefreshCw } from 'lucide-react';
 import { InventoryItem, MasterOption, AssetGroup } from '../../types';
 import { useGlobalDialog } from '../../context/GlobalDialogContext';
 import BaseModal from '../common/BaseModal';
@@ -16,14 +16,25 @@ interface InventoryModalProps {
     // Updated: Now accepts optional assetGroup
     onAddItem: (name: string, desc: string, catId: string, img?: File, assetGroup?: string) => Promise<boolean>;
     onUpdateItem: (id: string, updates: Partial<InventoryItem>, img?: File) => Promise<boolean>;
-    onDeleteItem: (id: string) => Promise<void>;
+    onDeleteItem: (id: string) => Promise<boolean>;
+    onRefreshInventory?: () => Promise<void>;
+    isRefreshing?: boolean;
     masterOptions: MasterOption[];
 }
 
 const InventoryModal: React.FC<InventoryModalProps> = ({ 
-    isOpen, onClose, inventoryItems, currentChecklistItems = [], onAdd, onRemove, onAddItem, onUpdateItem, onDeleteItem, masterOptions 
+    isOpen, onClose, inventoryItems, currentChecklistItems = [], onAdd, onRemove, onAddItem, onUpdateItem, onDeleteItem, onRefreshInventory, isRefreshing = false, masterOptions 
 }) => {
     const { showAlert, showConfirm } = useGlobalDialog();
+    const onRefreshRef = useRef(onRefreshInventory);
+    onRefreshRef.current = onRefreshInventory;
+
+    // Auto-sync fresh inventory from remote whenever the InventoryModal is opened
+    useEffect(() => {
+        if (isOpen && onRefreshRef.current) {
+            onRefreshRef.current();
+        }
+    }, [isOpen]);
     
     // Filtered Master Options
     const mainCats = useMemo(() => masterOptions.filter(o => o.type === 'INV_CAT_L1').sort((a,b) => a.sortOrder - b.sortOrder), [masterOptions]);
@@ -74,16 +85,16 @@ const InventoryModal: React.FC<InventoryModalProps> = ({
                                 (item.description || '').toLowerCase().includes(searchQuery.toLowerCase());
             if (!matchSearch) return false;
 
-            // Category Filter
+            // Category Filter (fallback to assetGroup for items created from Asset Registry)
             const itemL2 = subCats.find(s => s.key === item.categoryId);
-            const itemL1Key = itemL2?.parentKey;
+            const itemL1Key = itemL2?.parentKey || item.assetGroup;
 
             if (filterL1 !== 'ALL' && itemL1Key !== filterL1) return false;
             if (filterL2 !== 'ALL' && item.categoryId !== filterL2) return false;
 
             return true;
         });
-    }, [inventoryItems, searchQuery, filterL1, filterL2, subCats, mainCats]);
+    }, [inventoryItems, searchQuery, filterL1, filterL2, subCats]);
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
@@ -101,7 +112,7 @@ const InventoryModal: React.FC<InventoryModalProps> = ({
         setInvDesc(item.description || '');
         setInvL2(item.categoryId);
         const l1 = findParentL1(item.categoryId);
-        setInvL1(l1 ? l1.key : '');
+        setInvL1(l1 ? l1.key : (item.assetGroup || ''));
         setInvImagePreview(item.imageUrl || null);
         setInvImage(null);
     };
@@ -230,21 +241,36 @@ const InventoryModal: React.FC<InventoryModalProps> = ({
                                 📦 คลังอุปกรณ์ <span className="ml-2 text-sm text-gray-500 font-normal">({filteredItems.length})</span>
                             </h3>
                             
-                            <div className="flex bg-gray-100 p-1 rounded-lg shrink-0">
-                                <button 
-                                    onClick={() => setViewType('GRID')}
-                                    className={`p-1.5 rounded-md transition-all ${viewType === 'GRID' ? 'bg-white shadow text-indigo-600' : 'text-gray-400 hover:text-gray-600'}`}
-                                    title="Grid View"
-                                >
-                                    <LayoutGrid className="w-4 h-4" />
-                                </button>
-                                <button 
-                                    onClick={() => setViewType('LIST')}
-                                    className={`p-1.5 rounded-md transition-all ${viewType === 'LIST' ? 'bg-white shadow text-indigo-600' : 'text-gray-400 hover:text-gray-600'}`}
-                                    title="List View"
-                                >
-                                    <ListIcon className="w-4 h-4" />
-                                </button>
+                            <div className="flex items-center gap-2 shrink-0">
+                                {onRefreshInventory && (
+                                    <button
+                                        type="button"
+                                        onClick={() => onRefreshInventory()}
+                                        disabled={isRefreshing}
+                                        className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-100 transition-all flex items-center gap-1.5 text-xs font-bold disabled:opacity-60"
+                                        title="รีเฟรชคลังอุปกรณ์จากเซิร์ฟเวอร์"
+                                    >
+                                        <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                                        <span className="hidden sm:inline">{isRefreshing ? 'กำลังซิงค์...' : 'รีเฟรช'}</span>
+                                    </button>
+                                )}
+
+                                <div className="flex bg-gray-100 p-1 rounded-lg shrink-0">
+                                    <button 
+                                        onClick={() => setViewType('GRID')}
+                                        className={`p-1.5 rounded-md transition-all ${viewType === 'GRID' ? 'bg-white shadow text-indigo-600' : 'text-gray-400 hover:text-gray-600'}`}
+                                        title="Grid View"
+                                    >
+                                        <LayoutGrid className="w-4 h-4" />
+                                    </button>
+                                    <button 
+                                        onClick={() => setViewType('LIST')}
+                                        className={`p-1.5 rounded-md transition-all ${viewType === 'LIST' ? 'bg-white shadow text-indigo-600' : 'text-gray-400 hover:text-gray-600'}`}
+                                        title="List View"
+                                    >
+                                        <ListIcon className="w-4 h-4" />
+                                    </button>
+                                </div>
                             </div>
                         </div>
 
@@ -333,7 +359,7 @@ const InventoryModal: React.FC<InventoryModalProps> = ({
                                                     <span className={`text-[10px] px-2 py-0.5 rounded-full truncate max-w-[70%] ${isAlreadyInChecklist ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-500'}`}>
                                                         {subCat ? subCat.label.split(' ')[0] : item.categoryId}
                                                     </span>
-                                                    {isAlreadyInChecklist && <span className="text-[9px] font-black text-green-500 uppercase tracking-tighter">In Bag</span>}
+                                                    {isAlreadyInChecklist && <span className="text-[9px] font-bold text-green-600 uppercase tracking-tighter">In Bag</span>}
                                                 </div>
                                             </div>
                                         </div>
@@ -365,7 +391,7 @@ const InventoryModal: React.FC<InventoryModalProps> = ({
                                             <div className="flex-1 min-w-0">
                                                 <div className="flex items-center gap-2 mb-1">
                                                     <h4 className={`font-bold text-sm truncate ${isAlreadyInChecklist ? 'text-green-700' : 'text-gray-800'}`}>{item.name}</h4>
-                                                    {isAlreadyInChecklist && <span className="text-[8px] font-black bg-green-500 text-white px-1 rounded uppercase">In Bag</span>}
+                                                    {isAlreadyInChecklist && <span className="text-[8px] font-bold bg-green-500 text-white px-1 rounded uppercase">In Bag</span>}
                                                 </div>
                                                 <div className="flex items-center gap-2 text-xs">
                                                     {parentL1 && (
@@ -473,7 +499,20 @@ const InventoryModal: React.FC<InventoryModalProps> = ({
                                         <>
                                             <div className="flex gap-2">
                                                 <button onClick={handleEditClick} className="p-2.5 text-gray-500 hover:text-indigo-600 hover:bg-white rounded-xl border border-transparent hover:border-gray-200 transition-all"><Edit2 className="w-5 h-5" /></button>
-                                                <button onClick={async () => { if(await showConfirm('ลบออกจากคลังถาวร?')) { onDeleteItem(viewingItem.id); setViewingItem(null); } }} className="p-2.5 text-gray-500 hover:text-red-600 hover:bg-white rounded-xl border border-transparent hover:border-red-100 transition-all"><Trash2 className="w-5 h-5" /></button>
+                                                <button
+                                                    type="button"
+                                                    onClick={async () => {
+                                                        const confirmed = await showConfirm('ลบรายการนี้ออกจากคลังถาวร?', 'ยืนยันการลบ');
+                                                        if (confirmed) {
+                                                            const deleted = await onDeleteItem(viewingItem.id);
+                                                            if (deleted) setViewingItem(null);
+                                                        }
+                                                    }}
+                                                    className="p-2.5 text-gray-500 hover:text-red-600 hover:bg-white rounded-xl border border-transparent hover:border-red-100 transition-all"
+                                                    title="ลบออกจากคลังถาวร"
+                                                >
+                                                    <Trash2 className="w-5 h-5" />
+                                                </button>
                                             </div>
                                             {(() => {
                                                 const checklistItem = currentChecklistItems.find(ci => ci.text.toLowerCase() === viewingItem.name.toLowerCase());

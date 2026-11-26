@@ -92,19 +92,13 @@ const TaskCategoryModal: React.FC<TaskCategoryModalProps> = ({
   }, [users]);
 
   const handleInternalContextDelete = useCallback(async (task: Task) => {
-    const confirmed = await showConfirm(
-      `ต้องการลบงาน "${task.title}" ใช่หรือไม่?`,
-      'ยืนยันการลบงาน'
-    );
-    if (!confirmed) return;
-
     const resolvedType: 'CONTENT' | 'TASK' = task.type === 'CONTENT' ? 'CONTENT' : 'TASK';
     if (onDeleteTask) {
       await onDeleteTask(task.id, resolvedType);
     } else {
-      await contextDeleteTask(task.id, resolvedType);
+      await contextDeleteTask(task.id, resolvedType, { taskSnapshot: task });
     }
-  }, [showConfirm, onDeleteTask, contextDeleteTask]);
+  }, [onDeleteTask, contextDeleteTask]);
 
   const handleInternalDuplicateConfirm = useCallback(async (duplicatedTask: Task) => {
     if (onSaveTask) {

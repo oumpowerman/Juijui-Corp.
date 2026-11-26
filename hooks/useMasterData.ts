@@ -1,9 +1,3 @@
-
-import { useState, useEffect } from 'react';
-import { supabase } from '../lib/supabase';
-import { MasterOption } from '../types';
-import { useToast } from '../context/ToastContext';
-import { useGlobalDialog } from '../context/GlobalDialogContext';
 import { useMasterDataContext } from '../context/MasterDataContext';
 
 export const useMasterData = () => {
@@ -14,8 +8,10 @@ export const useMasterData = () => {
         inventoryItems,
         channels,
         isLoading,
+        isInventoryRefreshing,
         fetchMasterOptions,
         fetchChannels,
+        refreshInventory,
         addMasterOption,
         updateMasterOption,
         deleteMasterOption,
@@ -23,6 +19,11 @@ export const useMasterData = () => {
         handleAddChannel,
         handleUpdateChannel,
         handleDeleteChannel,
+        addInventoryItem,
+        updateInventoryItem,
+        deleteInventoryItem,
+        batchUpdateInventoryItems,
+        updateInventoryStock,
         seedDefaults
     } = useMasterDataContext();
 
@@ -33,8 +34,10 @@ export const useMasterData = () => {
         inventoryItems,
         channels,
         isLoading,
+        isInventoryRefreshing,
         fetchMasterOptions,
         fetchChannels,
+        refreshInventory,
         addMasterOption,
         updateMasterOption,
         deleteMasterOption,
@@ -42,6 +45,11 @@ export const useMasterData = () => {
         handleAddChannel,
         handleUpdateChannel,
         handleDeleteChannel,
+        addInventoryItem,
+        updateInventoryItem,
+        deleteInventoryItem,
+        batchUpdateInventoryItems,
+        updateInventoryStock,
         seedDefaults
     };
 };

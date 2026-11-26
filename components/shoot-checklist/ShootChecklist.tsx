@@ -95,10 +95,12 @@ const ShootChecklist: React.FC<ShootChecklistProps> = ({
     const {
         activeChecklistItems,
         inventoryItems,
+        isInventoryRefreshing,
         checklistPresets,
         activeShootSession,
         shootTripRecords,
         isSubmittingRound,
+        refreshInventory,
         handleAddInventoryItem,
         handleUpdateInventoryItem,
         handleDeleteInventoryItem,
@@ -575,6 +577,8 @@ const ShootChecklist: React.FC<ShootChecklistProps> = ({
                     onAddItem={handleAddInventoryItem}
                     onUpdateItem={handleUpdateInventoryItem}
                     onDeleteItem={handleDeleteInventoryItem}
+                    onRefreshInventory={() => refreshInventory(true)}
+                    isRefreshing={isInventoryRefreshing}
                     masterOptions={masterOptions}
                 />
 

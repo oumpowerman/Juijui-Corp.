@@ -99,7 +99,11 @@ function resolveNotificationTargetUrl(rawUrl, data) {
 
   if (rawUrl && viewKeyMap[rawUrl]) {
     let resolved = viewKeyMap[rawUrl];
-    const supportsTaskModal = ['ContentStock', 'STOCK', 'DASHBOARD', 'ADMIN_DASHBOARD', 'QUALITY_GATE', 'CALENDAR'].includes(rawUrl);
+    if (relatedId && rawUrl === 'QUALITY_GATE') {
+      resolved += `&reviewTaskId=${encodeURIComponent(relatedId)}`;
+      return resolved;
+    }
+    const supportsTaskModal = ['ContentStock', 'STOCK', 'DASHBOARD', 'ADMIN_DASHBOARD', 'CALENDAR'].includes(rawUrl);
     if (relatedId && supportsTaskModal) {
       resolved += `&openTaskId=${encodeURIComponent(relatedId)}`;
     }

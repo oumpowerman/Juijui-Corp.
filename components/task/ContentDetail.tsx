@@ -11,6 +11,7 @@ import ContentInfoView from './detail/ContentInfoView';
 import ContentForm from './ContentForm';
 import Skeleton from '../ui/Skeleton';
 import { isStockTerminalStatus } from '../../config/status';
+import { canDeleteTask } from '../../utils/taskPermissions';
 
 interface ContentDetailProps {
     task: Task;
@@ -131,6 +132,7 @@ const ContentDetail: React.FC<ContentDetailProps> = ({
                     setViewSubTab={setViewSubTab}
                     isInsightOverdue={isInsightOverdue}
                     insightStatus={insightStatus}
+                    canDelete={Boolean(onDelete && canDeleteTask(task, currentUser))}
                 />
             </motion.div>
 

@@ -32,6 +32,7 @@ export const PRETTY_LABELS: Record<string, string> = {
 
     // AUTO_JUDGE_CONFIG
     duty_grace_hour: "ชั่วโมงผ่อนปรนการส่งเวร (ชั่วโมง)",
+    task_late_check_time: "เวลาตรวจหักคะแนนงานส่งช้าประจำวัน (Server pg_cron)",
     lookback_days_check: "จำนวนวันตรวจสอบย้อนหลัง (AI)",
     negligence_penalty_hp: "โทษหัก HP ความเพิกเฉย (AI)",
     negligence_threshold_days: "เกณฑ์วันตัดสินความเพิกเฉย",

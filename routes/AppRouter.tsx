@@ -72,6 +72,13 @@ const AppRouterInner: React.FC<AppRouterProps> = ({ user, onManagerReadyChange }
   const [, setIsCommandPaletteOpen] = useState(false); 
   const [isChatAssistantOpen, setIsChatAssistantOpen] = useState(false);
   const [activeDetailNotif, setActiveDetailNotif] = useState<any | null>(null);
+  const [activeReviewTaskId, setActiveReviewTaskId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    const handleWorkspaceSwitched = () => setActiveReviewTaskId(null);
+    window.addEventListener('org-workspace-switched', handleWorkspaceSwitched);
+    return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitched);
+  }, []);
 
   // --- HOOK 1: PWA SHARE TARGET LISTENER ---
   const { pwaSharedData, setPwaSharedData } = usePWAShareReceiver();
@@ -139,6 +146,23 @@ const AppRouterInner: React.FC<AppRouterProps> = ({ user, onManagerReadyChange }
     showToast,
   });
 
+  const handleOpenReviewByTaskId = React.useCallback((taskId: string) => {
+    if (!taskId) return;
+    setActiveReviewTaskId(taskId);
+  }, []);
+
+  const handleCloseQuickReview = React.useCallback(() => {
+    setActiveReviewTaskId(null);
+    setSearchParams((prev: any) => {
+      const next = new URLSearchParams(prev);
+      if (next.has('reviewTaskId')) {
+        next.delete('reviewTaskId');
+        return next;
+      }
+      return prev;
+    }, { replace: true });
+  }, [setSearchParams]);
+
   // --- HOOK 6: DEEP LINK RESTORE & TASK OPENER ---
   const { handleOpenTaskById } = useTaskDeepLink({
     isManagerLoading,
@@ -148,6 +172,7 @@ const AppRouterInner: React.FC<AppRouterProps> = ({ user, onManagerReadyChange }
     setSearchParams,
     handleNavigate,
     handleEditTask,
+    onOpenReviewByTaskId: handleOpenReviewByTaskId,
     fetchTaskById,
     showToast,
   });
@@ -247,10 +272,10 @@ const AppRouterInner: React.FC<AppRouterProps> = ({ user, onManagerReadyChange }
       ) : (
         <motion.div
           key="standard-appshell-screen"
-          initial={{ opacity: 0, scale: 1.06, filter: 'blur(12px)' }}
-          animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-          transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-          className="min-h-screen w-full"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] as const }}
+          className="min-h-screen w-full max-w-full overflow-x-hidden"
         >
           <AppShell
             currentUser={currentUserProfile!}
@@ -285,7 +310,7 @@ const AppRouterInner: React.FC<AppRouterProps> = ({ user, onManagerReadyChange }
                   duration: 0.25, 
                   ease: "easeInOut"
                 }}
-                className={`flex flex-col w-full ${['CHAT', 'CALENDAR'].includes(currentView) ? 'h-full min-h-0 flex-1' : 'min-h-full'}`}
+                className={`flex flex-col w-full min-w-0 max-w-full ${['CHAT', 'CALENDAR'].includes(currentView) ? 'h-full min-h-0 flex-1' : 'min-h-full'}`}
               >
                 <ViewRouteRegistry
                   currentView={currentView}
@@ -412,6 +437,9 @@ const AppRouterInner: React.FC<AppRouterProps> = ({ user, onManagerReadyChange }
         leaveRequests={leaveRequests}
         activeDetailNotif={activeDetailNotif}
         setActiveDetailNotif={setActiveDetailNotif}
+        activeReviewTaskId={activeReviewTaskId}
+        onOpenReviewByTaskId={handleOpenReviewByTaskId}
+        onCloseQuickReview={handleCloseQuickReview}
       />
 
       {/* --- GLOBAL HIGH-FIDELITY DIMENSIONAL WARP GATE OVERLAY --- */}

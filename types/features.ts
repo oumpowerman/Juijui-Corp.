@@ -645,7 +645,7 @@ export interface NotificationPreferences {
 
 export interface AppNotification {
     id: string;
-    type: 'OVERDUE' | 'UPCOMING' | 'REVIEW' | 'INFO' | 'NEW_ASSIGNMENT' | 'APPROVAL_REQ' | 'GAME_REWARD' | 'GAME_PENALTY' | 'SYSTEM_LOCK_PENALTY' | 'NEGLIGENCE' | 'DEATH_WARNING' | 'RESURRECTION';
+    type: 'OVERDUE' | 'UPCOMING' | 'REVIEW' | 'INFO' | 'NEW_ASSIGNMENT' | 'APPROVAL_REQ' | 'GAME_REWARD' | 'GAME_PENALTY' | 'SYSTEM_LOCK_PENALTY' | 'NEGLIGENCE' | 'DEATH_WARNING' | 'RESURRECTION' | 'TASK_DELETED';
     title: string;
     message: string;
     taskId?: string;

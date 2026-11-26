@@ -10,6 +10,7 @@ interface TaskDetailHeaderProps {
     setIsExpanded: (expanded: boolean) => void;
     onEdit: () => void;
     onDeleteClick: () => void;
+    canDelete?: boolean;
 }
 
 const TaskDetailHeader: React.FC<TaskDetailHeaderProps> = ({
@@ -18,7 +19,8 @@ const TaskDetailHeader: React.FC<TaskDetailHeaderProps> = ({
     isExpanded,
     setIsExpanded,
     onEdit,
-    onDeleteClick
+    onDeleteClick,
+    canDelete = false
 }) => {
     const getUserById = (id: string) => users.find(u => u.id === id);
 
@@ -147,12 +149,13 @@ const TaskDetailHeader: React.FC<TaskDetailHeaderProps> = ({
                             </div>
     
                             <div className="flex items-center gap-2 sm:gap-2.5 w-full sm:w-auto shrink-0 border-t sm:border-t-0 border-slate-50 pt-2 sm:pt-0">
-                                {task.type && (
+                                {canDelete && task.type && (
                                     <motion.button 
                                         whileHover={{ scale: 1.1, color: '#f43f5e' }}
                                         whileTap={{ scale: 0.9 }}
                                         onClick={onDeleteClick}
                                         className="p-1.5 sm:p-2 text-slate-300 hover:bg-rose-50 rounded-lg sm:rounded-xl transition-all shrink-0"
+                                        title="ลบงาน"
                                     >
                                         <Trash2 className="w-4 h-4" />
                                     </motion.button>

@@ -14,6 +14,7 @@ import { lazyWithRetry } from '../lib/lazyWithRetry';
 const TaskModal = lazyWithRetry(() => import('../components/TaskModal'), 'TaskModal');
 const ProfileEditModal = lazyWithRetry(() => import('../components/ProfileEditModal'), 'ProfileEditModal');
 const NotificationSettingsModal = lazyWithRetry(() => import('../components/NotificationSettingsModal'), 'NotificationSettingsModal');
+const QuickReviewModal = lazyWithRetry(() => import('../components/quality-gate/QuickReviewModal'), 'QuickReviewModal');
 
 interface GlobalModalRegistryProps {
   // Lock Notification States
@@ -27,7 +28,7 @@ interface GlobalModalRegistryProps {
   isModalOpen: boolean;
   closeModal: () => void;
   handleSaveTask: (task: any) => void;
-  handleDeleteTask: (task: any) => void;
+  handleDeleteTask: (taskId: string, taskType?: any) => Promise<boolean | void> | boolean | void;
   editingTask: any;
   selectedDate: any;
   channels: any[];
@@ -67,6 +68,11 @@ interface GlobalModalRegistryProps {
   // Notification Detail Modal
   activeDetailNotif: any;
   setActiveDetailNotif: (notif: any) => void;
+
+  // Quick Review Modal (From Push / In-App Review Notifications)
+  activeReviewTaskId?: string | null;
+  onOpenReviewByTaskId?: (taskId: string) => void;
+  onCloseQuickReview?: () => void;
 }
 
 export const GlobalModalRegistry: React.FC<GlobalModalRegistryProps> = ({
@@ -115,6 +121,10 @@ export const GlobalModalRegistry: React.FC<GlobalModalRegistryProps> = ({
 
   activeDetailNotif,
   setActiveDetailNotif,
+
+  activeReviewTaskId,
+  onOpenReviewByTaskId,
+  onCloseQuickReview,
 }) => {
   return (
     <>
@@ -182,6 +192,24 @@ export const GlobalModalRegistry: React.FC<GlobalModalRegistryProps> = ({
             />
           )}
         </AnimatePresence>
+
+      </Suspense>
+
+      <Suspense fallback={null}>
+        {activeReviewTaskId && currentUserProfile && onCloseQuickReview && (
+          <QuickReviewModal
+            isOpen={Boolean(activeReviewTaskId)}
+            taskId={activeReviewTaskId}
+            onClose={onCloseQuickReview}
+            onOpenFullTask={handleOpenTaskById}
+            onGoToQualityGate={() => handleNavigate('QUALITY_GATE')}
+            tasks={tasks}
+            users={allUsers || activeUsers}
+            channels={channels}
+            masterOptions={masterOptions}
+            currentUser={currentUserProfile}
+          />
+        )}
       </Suspense>
 
       <NotificationPopover
@@ -190,6 +218,7 @@ export const GlobalModalRegistry: React.FC<GlobalModalRegistryProps> = ({
         notifications={notifications}
         tasks={tasks}
         onOpenTask={handleOpenTaskById}
+        onOpenReview={onOpenReviewByTaskId}
         onOpenSettings={() => setIsNotifSettingsOpen(true)}
         onDismiss={dismissNotification}
         onMarkRead={markNotificationAsRead}
@@ -212,6 +241,7 @@ export const GlobalModalRegistry: React.FC<GlobalModalRegistryProps> = ({
           handleCloseNotification();
         }}
         onOpenTask={handleOpenTaskById}
+        onOpenReview={onOpenReviewByTaskId}
       />
     </>
   );

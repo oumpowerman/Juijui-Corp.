@@ -31,7 +31,7 @@ interface ContentStockProps {
   onOpenSettings: () => void;
   onAddToWorkbox?: (task: Task) => void;
   onEditScript?: (scriptId: string) => void;
-  onDeleteTask?: (taskId: string, type?: string) => void;
+  onDeleteTask?: (taskId: string, type?: string) => Promise<boolean | void> | boolean | void;
   onSaveTask?: (task: Task) => Promise<any> | void;
 }
 
@@ -98,15 +98,11 @@ const ContentStock: React.FC<ContentStockProps> = ({
 
   const handleContextDelete = useCallback(async (task: Task) => {
     if (!onDeleteTask) return;
-    const confirmed = await showConfirm(
-      `คุณต้องการลบงาน "${task.title}" ใช่หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้`,
-      'ยืนยันการลบงาน'
-    );
-    if (confirmed) {
+    const deleted = await onDeleteTask(task.id, task.type === 'CONTENT' ? 'CONTENT' : 'TASK');
+    if (deleted !== false) {
       data.updateLocalItem(task, true);
-      onDeleteTask(task.id, task.type === 'CONTENT' ? 'CONTENT' : 'TASK');
     }
-  }, [onDeleteTask, showConfirm, data]);
+  }, [onDeleteTask, data]);
 
   // --- HYBRID SYNC: Watch Global Tasks ---
   useStockSync(globalTasks, data.paginatedTasks, data.updateLocalItem, handleJumpToPage1);

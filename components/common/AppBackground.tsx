@@ -382,7 +382,7 @@ const AppBackground: React.FC<AppBackgroundProps> = ({
     const crestColors = getWaveCrestColors(theme);
 
     return (
-        <div className={`relative w-auto min-h-full flex flex-col overflow-x-clip max-w-full ${className}`}>
+        <div className={`relative w-full min-w-0 min-h-full flex flex-col overflow-x-hidden max-w-full ${className}`}>
             {/* Coordinated Left-to-Right Pastel Wind Wave Scene Transition */}
             <AnimatePresence initial={false} mode="sync">
                 <motion.div
@@ -474,16 +474,17 @@ const AppBackground: React.FC<AppBackgroundProps> = ({
             </AnimatePresence>
 
             {/* Leading Pastel Wind & Light Wave Crest sweeping Left -> Right on theme change */}
-            <AnimatePresence>
-                {transitionTick > 0 && (
-                    <motion.div
-                        key={`wave-crest-${transitionTick}`}
-                        variants={waveCrestVariants}
-                        initial="initial"
-                        animate="animate"
-                        exit="exit"
-                        className="fixed top-0 bottom-0 w-64 -translate-x-1/2 pointer-events-none z-[5] flex items-center justify-center"
-                    >
+            <div className="fixed inset-0 pointer-events-none z-[5] overflow-hidden">
+                <AnimatePresence>
+                    {transitionTick > 0 && (
+                        <motion.div
+                            key={`wave-crest-${transitionTick}`}
+                            variants={waveCrestVariants}
+                            initial="initial"
+                            animate="animate"
+                            exit="exit"
+                            className="absolute top-0 bottom-0 w-64 -translate-x-1/2 pointer-events-none flex items-center justify-center"
+                        >
                         {/* Soft Pastel Aurora Curtain Glow */}
                         <div
                             className={`absolute inset-y-0 w-44 bg-gradient-to-b ${crestColors.glow} blur-2xl opacity-90`}
@@ -539,11 +540,12 @@ const AppBackground: React.FC<AppBackgroundProps> = ({
                             <circle cx="92" cy="680" r="6" fill="#FFFFFF" />
                             <circle cx="118" cy="790" r="4.5" fill={crestColors.stroke2} />
                         </svg>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
+            </div>
 
-            <div className="relative flex-1 flex flex-col min-h-0">{children}</div>
+            <div className="relative flex-1 flex flex-col min-h-0 w-full min-w-0">{children}</div>
         </div>
     );
 };

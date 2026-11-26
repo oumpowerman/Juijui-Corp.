@@ -15,7 +15,7 @@ interface TaskModalProps {
   onClose: () => void;
   onSave: (task: Task) => void;
   onUpdate?: (task: Task) => void; 
-  onDelete?: (taskId: string, taskType?: TaskType) => void;
+  onDelete?: (taskId: string, taskType?: TaskType) => Promise<boolean | void> | boolean | void;
   initialData?: Task | null;
   selectedDate?: Date | null;
   channels: Channel[];

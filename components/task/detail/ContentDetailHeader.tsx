@@ -22,11 +22,12 @@ interface ContentDetailHeaderProps {
     setViewSubTab?: (tab: 'INFO' | 'INSIGHT') => void;
     isInsightOverdue?: boolean;
     insightStatus?: 'NONE' | 'PARTIAL' | 'COMPLETE';
+    canDelete?: boolean;
 }
 
 const ContentDetailHeader: React.FC<ContentDetailHeaderProps> = ({
     task, users, channels, isExpanded, onToggleExpand, onEdit, onDelete, activeTab, setActiveTab,
-    viewSubTab = 'INFO', setViewSubTab, isInsightOverdue = false, insightStatus = 'NONE'
+    viewSubTab = 'INFO', setViewSubTab, isInsightOverdue = false, insightStatus = 'NONE', canDelete = false
 }) => {
     const { showToast } = useToast();
     const { showConfirm } = useGlobalDialog();
@@ -118,15 +119,9 @@ const ContentDetailHeader: React.FC<ContentDetailHeaderProps> = ({
         return null;
     };
     
-    const handleDeleteClick = async () => {
-        if (!onDelete) return;
-        const confirm = await showConfirm(
-            `คุณแน่ใจว่าต้องการลบโปรเจกต์ "${task.title}" หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้ และงานย่อยทั้งหมดจะถูกลบไปด้วย`,
-            'ยืนยันการลบโครงการ'
-        );
-        if (confirm) {
-            onDelete();
-        }
+    const handleDeleteClick = () => {
+        if (!onDelete || !canDelete) return;
+        onDelete();
     };
 
     return (
@@ -311,12 +306,13 @@ const ContentDetailHeader: React.FC<ContentDetailHeaderProps> = ({
                             </div>
                         </div>
                         <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto shrink-0 border-t sm:border-t-0 border-slate-50 pt-2 sm:pt-0">
-                            {onDelete && (
+                            {canDelete && onDelete && (
                                 <motion.button 
                                     whileHover={{ scale: 1.1, backgroundColor: '#fff1f2', color: '#f43f5e' }}
                                     whileTap={{ scale: 0.9 }}
                                     onClick={handleDeleteClick}
                                     className="w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center text-slate-300 bg-slate-50 sm:bg-transparent rounded-lg sm:rounded-xl transition-all"
+                                    title="ลบคอนเทนต์"
                                 >
                                     <Trash2 className="w-4 h-4" />
                                 </motion.button>

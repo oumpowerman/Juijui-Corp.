@@ -113,7 +113,7 @@ interface ViewRouteRegistryProps {
   handleNavigate: (view: ViewMode) => void;
   handleEditTask: (task: any, currentViewMode?: string) => void;
   handleSaveTask: (task: any) => void;
-  handleDeleteTask: (task: any) => void;
+  handleDeleteTask: (taskId: string, taskType?: any) => Promise<boolean | void> | boolean | void;
   handleDelayTask: (taskId: string, targetDate: any, reason: string, profileId: string) => void;
   handleSelectDate: (date: any) => void;
   handleAddTask: (type?: TaskType) => void;

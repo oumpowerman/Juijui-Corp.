@@ -7,6 +7,7 @@ export const useChecklist = () => {
         checklistPresets: context.checklistPresets,
         activeChecklistItems: context.activeChecklistItems,
         inventoryItems: context.inventoryItems,
+        isInventoryRefreshing: context.isInventoryRefreshing,
         activePresetId: context.activePresetId,
         activePresetName: context.activePresetName,
 
@@ -15,6 +16,7 @@ export const useChecklist = () => {
         isSubmittingRound: context.isSubmittingRound,
 
         loadChecklistData: context.loadChecklistData,
+        refreshInventory: context.refreshInventory,
         handleToggleChecklist: context.handleToggleChecklist,
         handleAddChecklistItem: context.handleAddChecklistItem,
         handleDeleteChecklistItem: context.handleDeleteChecklistItem,

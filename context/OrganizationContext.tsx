@@ -88,6 +88,7 @@ export const OrganizationProvider: React.FC<{ children: React.ReactNode }> = ({ 
             params.has('contentId') ||
             params.has('highlightTaskId') ||
             params.has('openTaskId') ||
+            params.has('reviewTaskId') ||
             params.has('claim_org') ||
             params.has('join_org');
 

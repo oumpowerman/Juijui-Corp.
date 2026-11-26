@@ -126,14 +126,8 @@ const UrgentTasksWidget: React.FC<UrgentTasksWidgetProps> = ({
     }, [users]);
 
     const handleContextDelete = useCallback(async (task: Task) => {
-        const confirmed = await showConfirm(
-            `ต้องการลบงาน "${task.title}" ใช่หรือไม่?`,
-            'ยืนยันการลบงาน'
-        );
-        if (!confirmed) return;
-
-        await handleDeleteTask(task.id, task.type === 'CONTENT' ? 'CONTENT' : 'TASK');
-    }, [showConfirm, handleDeleteTask]);
+        await handleDeleteTask(task.id, task.type === 'CONTENT' ? 'CONTENT' : 'TASK', { taskSnapshot: task });
+    }, [handleDeleteTask]);
     const {
         selectedType,
         activeFilter,

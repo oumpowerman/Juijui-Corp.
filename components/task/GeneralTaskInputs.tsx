@@ -17,6 +17,7 @@ import { useTasks } from '../../hooks/useTasks';
 import { toLocalYMD } from '../../utils/dateUtils';
 import { formatDisplayDate } from '../ui/DatePickerModal';
 import CollapsibleTagInput, { CollapsibleTagInputRef } from '../shared/CollapsibleTagInput';
+import { canDeleteTask } from '../../utils/taskPermissions';
 
 // Import Form Parts
 import GTAssigneeSelector from './form-parts/GTAssigneeSelector';
@@ -39,7 +40,7 @@ interface GeneralTaskInputsProps {
     masterOptions: MasterOption[];
     currentUser?: User; 
     onSave: (task: Task) => void;
-    onDelete?: (taskId: string) => void;
+    onDelete?: (taskId: string) => Promise<boolean | void> | boolean | void;
     onClose: () => void;
     projects?: Task[]; 
     channels?: Channel[]; // Add optional channels prop
@@ -208,6 +209,11 @@ const GeneralTaskInputs: React.FC<GeneralTaskInputsProps> = ({
 
     const handleUpdateExtension = async (requestId: string, newDateStr: string, reason: string, approverId?: string) => {
         if (!initialData?.id) return;
+        const canEditRequest = isAdmin || (currentUser && (initialData.assigneeIds || []).includes(currentUser.id));
+        if (!canEditRequest) {
+            showToast('เฉพาะผู้รับผิดชอบงานในกลุ่มหรือ Admin เท่านั้นที่แก้ไขคำขอได้', 'error');
+            return;
+        }
         const { success, data, error } = await updateRequest(requestId, initialData.id, newDateStr, reason, approverId);
 
         if (success && data) {
@@ -222,6 +228,11 @@ const GeneralTaskInputs: React.FC<GeneralTaskInputsProps> = ({
 
     const handleCancelExtension = async (requestId: string) => {
         if (!initialData?.id) return;
+        const canCancelRequest = isAdmin || (currentUser && (initialData.assigneeIds || []).includes(currentUser.id));
+        if (!canCancelRequest) {
+            showToast('เฉพาะผู้รับผิดชอบงานในกลุ่มหรือ Admin เท่านั้นที่ยกเลิกคำขอได้', 'error');
+            return;
+        }
         const confirmed = await showConfirm('ต้องการยกเลิกคำขอเลื่อนกำหนดส่งนี้หรือไม่?', 'ยืนยันการยกเลิกคำขอ', true);
         if (!confirmed) return;
 
@@ -452,6 +463,7 @@ const GeneralTaskInputs: React.FC<GeneralTaskInputsProps> = ({
                                     </div>
                                 </div>
 
+                                {(isAdmin || isOwnerOrAssignee) && (
                                 <div className="flex sm:flex-col gap-2 shrink-0 sm:ml-2">
                                     {isAdmin ? (
                                         <>
@@ -472,7 +484,7 @@ const GeneralTaskInputs: React.FC<GeneralTaskInputsProps> = ({
                                                 <XCircle className="w-3.5 h-3.5" /> ปฏิเสธ
                                             </button>
                                         </>
-                                    ) : (
+                                    ) : isOwnerOrAssignee ? (
                                         <>
                                             <button
                                                 type="button"
@@ -491,8 +503,9 @@ const GeneralTaskInputs: React.FC<GeneralTaskInputsProps> = ({
                                                 <Trash2 className="w-3.5 h-3.5" /> ยกเลิกคำขอ
                                             </button>
                                         </>
-                                    )}
+                                    ) : null}
                                 </div>
+                                )}
                             </div>
                         </div>
                     )}
@@ -609,14 +622,14 @@ const GeneralTaskInputs: React.FC<GeneralTaskInputsProps> = ({
                     <ContentActionFooter 
                         mode={initialData ? 'EDIT' : 'CREATE'}
                         onCancel={onClose}
-                        onDelete={initialData && onDelete && isAdmin ? (async () => { if(await showConfirm('แน่ใจนะว่าจะลบงานนี้?', 'ยืนยันการลบ')) { onDelete(initialData.id); onClose(); } }) : undefined}
+                        onDelete={initialData && onDelete && canDeleteTask(initialData, currentUser) ? (async () => { const result = await onDelete(initialData.id); if (result !== false) onClose(); }) : undefined}
                         onSendQC={handleSendToQC}
                         isSaving={Boolean(isSaving)}
                         isSendingQC={isSendingQC}
                         canSendQC={isOwnerOrAssignee}
                         isReadOnly={isReadOnly}
                         showSendQC={Boolean(initialData && !isTaskDone && status !== 'WAITING')}
-                        showDelete={Boolean(initialData && onDelete && isAdmin)}
+                        showDelete={Boolean(initialData && onDelete && canDeleteTask(initialData, currentUser))}
                     />
                 </div>
             </form>

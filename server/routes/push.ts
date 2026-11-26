@@ -170,7 +170,11 @@ function resolveServerDeepLinkUrl(
 
     if (rawLink && viewKeyMap[rawLink]) {
         let url = viewKeyMap[rawLink];
-        const supportsTaskModal = ['ContentStock', 'STOCK', 'DASHBOARD', 'ADMIN_DASHBOARD', 'QUALITY_GATE', 'CALENDAR'].includes(rawLink);
+        if (relatedId && rawLink === 'QUALITY_GATE') {
+            url += `&reviewTaskId=${encodeURIComponent(relatedId)}`;
+            return url;
+        }
+        const supportsTaskModal = ['ContentStock', 'STOCK', 'DASHBOARD', 'ADMIN_DASHBOARD', 'CALENDAR'].includes(rawLink);
         if (relatedId && supportsTaskModal) {
             url += `&openTaskId=${encodeURIComponent(relatedId)}`;
         }
@@ -278,6 +282,10 @@ function isCategoryAllowedByPreferences(categoryOrType: string | undefined, pref
     }
 
     const normalized = categoryOrType.toUpperCase();
+
+    if (normalized === 'TASK_DELETED') {
+        return true;
+    }
 
     if (
         normalized === 'NEW_ASSIGNMENT' ||

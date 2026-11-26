@@ -9,6 +9,7 @@ interface UseTaskDeepLinkProps {
   setSearchParams: (params: any, options?: any) => void;
   handleNavigate: (view: ViewMode, queryParams?: Record<string, string>) => void;
   handleEditTask: (task: Task, viewMode?: string) => void;
+  onOpenReviewByTaskId?: (taskId: string) => void;
   fetchTaskById: (id: string, type?: TaskType) => Promise<Task | null>;
   showToast: (msg: string, type: 'info' | 'success' | 'warning' | 'error') => void;
 }
@@ -21,6 +22,7 @@ export function useTaskDeepLink({
   setSearchParams,
   handleNavigate,
   handleEditTask,
+  onOpenReviewByTaskId,
   fetchTaskById,
   showToast,
 }: UseTaskDeepLinkProps) {
@@ -82,6 +84,7 @@ export function useTaskDeepLink({
       (params.get('swapId') || params.get('expandSwap') ? 'DUTY' : null) ||
       (params.get('meetingId') ? 'MEETINGS' : null) ||
       (params.get('goalId') ? 'GOALS' : null) ||
+      (params.get('reviewTaskId') ? 'QUALITY_GATE' : null) ||
       (params.get('channels') || params.get('channel') || params.get('stockTab') || params.get('stockMode') ? 'ContentStock' : null) ||
       (params.get('taskId') || params.get('contentId') || params.get('highlightTaskId') || params.get('openTaskId') ? 'CALENDAR' : null)
     );
@@ -136,10 +139,42 @@ export function useTaskDeepLink({
     }
   }, [isManagerLoading, handleNavigate, searchParams, inferTargetViewFromParams]);
 
-  // --- AUTO-OPEN TASK FROM URL PARAM (taskId / contentId / highlightTaskId / openTaskId) ---
+  // --- AUTO-OPEN QUICK REVIEW OR TASK FROM URL PARAM ---
   const initialTaskOpenedRef = useRef<string | null>(null);
+  const initialReviewOpenedRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (isManagerLoading || !currentUserProfile) return;
+
+    const currentViewParam = searchParams.get('view');
+    const explicitReviewTaskId = searchParams.get('reviewTaskId');
+    // Backwards-compatible support for older push notifications still sitting in mobile tray
+    const legacyQualityGateTaskId =
+      currentViewParam === 'QUALITY_GATE' ? searchParams.get('openTaskId') : null;
+    const targetReviewTaskId = explicitReviewTaskId || legacyQualityGateTaskId;
+
+    if (targetReviewTaskId && onOpenReviewByTaskId) {
+      if (initialReviewOpenedRef.current !== targetReviewTaskId) {
+        initialReviewOpenedRef.current = targetReviewTaskId;
+        onOpenReviewByTaskId(targetReviewTaskId);
+      }
+
+      setSearchParams((prev: any) => {
+        const next = new URLSearchParams(prev);
+        let changed = false;
+        ['reviewTaskId', 'openTaskId'].forEach(key => {
+          if (next.has(key)) {
+            next.delete(key);
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      }, { replace: true });
+      return;
+    } else if (!targetReviewTaskId) {
+      initialReviewOpenedRef.current = null;
+    }
+
     const targetTaskId = searchParams.get('taskId') || searchParams.get('contentId') || searchParams.get('highlightTaskId') || searchParams.get('openTaskId');
     if (targetTaskId && initialTaskOpenedRef.current !== targetTaskId) {
       initialTaskOpenedRef.current = targetTaskId;
@@ -157,8 +192,10 @@ export function useTaskDeepLink({
         });
         return changed ? next : prev;
       }, { replace: true });
+    } else if (!targetTaskId) {
+      initialTaskOpenedRef.current = null;
     }
-  }, [isManagerLoading, currentUserProfile, searchParams, handleOpenTaskById, setSearchParams]);
+  }, [isManagerLoading, currentUserProfile, searchParams, handleOpenTaskById, onOpenReviewByTaskId, setSearchParams]);
 
   // --- SERVICE WORKER PUSH NOTIFICATION CLICK LISTENER ---
   useEffect(() => {
@@ -180,6 +217,19 @@ export function useTaskDeepLink({
           }
         });
 
+        const reviewTaskToOpen =
+          params.get('reviewTaskId') ||
+          (targetView === 'QUALITY_GATE' ? params.get('openTaskId') : null);
+
+        if (reviewTaskToOpen && onOpenReviewByTaskId) {
+          delete queryObj.openTaskId;
+          delete queryObj.reviewTaskId;
+          handleNavigate('QUALITY_GATE', Object.keys(queryObj).length > 0 ? queryObj : undefined);
+          initialReviewOpenedRef.current = reviewTaskToOpen;
+          onOpenReviewByTaskId(reviewTaskToOpen);
+          return;
+        }
+
         const taskToOpen = params.get('openTaskId') || params.get('taskId') || params.get('contentId') || params.get('highlightTaskId');
         const taskModalViews = new Set<string>(['ContentStock', 'DASHBOARD', 'QUALITY_GATE', 'CALENDAR']);
 
@@ -200,7 +250,7 @@ export function useTaskDeepLink({
     return () => {
       navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage);
     };
-  }, [handleNavigate, handleOpenTaskById, inferTargetViewFromParams]);
+  }, [handleNavigate, handleOpenTaskById, onOpenReviewByTaskId, inferTargetViewFromParams]);
 
   return {
     handleOpenTaskById,

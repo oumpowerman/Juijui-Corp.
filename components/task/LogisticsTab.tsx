@@ -195,9 +195,10 @@ const LogisticsTab: React.FC<LogisticsTabProps> = ({ parentTask, users, currentU
     };
 
     const handleDelete = async (id: string) => {
-        if(await showConfirm('ลบงานย่อยนี้?', 'ยืนยันการลบ')) {
-             setSubTasks(prev => prev.filter(t => t.id !== id));
-             await handleDeleteTask(id);
+        const targetSubTask = subTasks.find(t => t.id === id);
+        const deleted = await handleDeleteTask(id, 'TASK', { taskSnapshot: targetSubTask });
+        if (deleted) {
+            setSubTasks(prev => prev.filter(t => t.id !== id));
         }
     };
 
@@ -220,6 +221,7 @@ const LogisticsTab: React.FC<LogisticsTabProps> = ({ parentTask, users, currentU
                 subTasks={subTasks}
                 isLoading={isLoading}
                 users={users}
+                currentUser={currentUser}
                 onItemClick={handleItemClick}
                 onDelete={handleDelete}
                 onToggleShowOnBoard={handleToggleShowOnBoard}

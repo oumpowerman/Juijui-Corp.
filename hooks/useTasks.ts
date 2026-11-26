@@ -11,6 +11,10 @@ import { format, isValid } from 'date-fns';
 import { sponsorshipService } from '../services/sponsorshipService';
 import { insertAndDispatchNotifications, fetchOrgAdminIds } from '../utils/pushDispatcher';
 import { dispatchTaskAssignmentNotifications } from '../utils/assignmentNotifications';
+import { useUserSession } from '../context/UserSessionContext';
+import { useGlobalDialog } from '../context/GlobalDialogContext';
+import { canDeleteTask } from '../utils/taskPermissions';
+import { dispatchTaskDeletedAdminAlert } from '../utils/taskDeletionNotifications';
 
 // --- 1. SMART DIFF CONFIGURATION ---
 
@@ -325,6 +329,8 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
     
     const { showToast } = useToast();
     const { processAction } = useGamification();
+    const { currentUserProfile, allUsers } = useUserSession();
+    const { showDeleteTaskReason, showAlert } = useGlobalDialog();
 
     // --- ACTIONS (Write Operations) ---
     // Updated signature to accept Context Data for Diffing
@@ -641,25 +647,84 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
         }
     };
 
-    const handleDeleteTask = async (taskId: string, taskType?: 'CONTENT' | 'TASK') => {
+    const handleDeleteTask = async (
+        taskId: string,
+        taskType?: 'CONTENT' | 'TASK',
+        options?: { reason?: string; taskSnapshot?: Task }
+    ): Promise<boolean> => {
         const previousTasks = [...tasks];
-        
+        let targetTask: Task | null | undefined =
+            options?.taskSnapshot || previousTasks.find(t => t.id === taskId);
+
+        if (!targetTask) {
+            try {
+                targetTask = await fetchTaskById(taskId, taskType);
+            } catch {
+                targetTask = undefined;
+            }
+        }
+
+        const resolvedType: 'CONTENT' | 'TASK' =
+            taskType || (targetTask?.type === 'CONTENT' ? 'CONTENT' : 'TASK');
+
+        // 1. Execution-level Permission Guard (Admin or Assignee/Idea Owner/Editor only)
+        if (currentUserProfile && targetTask && !canDeleteTask(targetTask, currentUserProfile)) {
+            await showAlert(
+                'เฉพาะผู้รับผิดชอบงานนี้หรือหัวหน้า (Admin) เท่านั้นที่สามารถลบงานได้',
+                '🔒 ไม่มีสิทธิ์ลบงาน'
+            );
+            return false;
+        }
+
+        // 2. Mandatory Deletion Reason Modal (prevents bypassing from any UI surface)
+        let finalReason = options?.reason?.trim() || '';
+        if (finalReason.length < 3) {
+            const enteredReason = await showDeleteTaskReason({
+                taskTitle: targetTask?.title || 'งานนี้',
+                taskType: resolvedType,
+                endDate: targetTask?.endDate || null,
+            });
+            if (!enteredReason || enteredReason.trim().length < 3) {
+                return false;
+            }
+            finalReason = enteredReason.trim();
+        }
+
+        // 3. Optimistic removal & DB Delete
         setTasks(prev => prev.filter(t => t.id !== taskId));
         if (setIsModalOpen) setIsModalOpen(false);
-        showToast('ลบเรียบร้อย', 'info');
 
         try {
-            const targetTask = previousTasks.find(t => t.id === taskId);
-            // หาประเภทงาน: ใช้จากพารามิเตอร์ที่ส่งมาก่อน -> ถ้าไม่มีค่อยหาจาก cache -> ถ้าหาไม่เจอจริงๆ ให้ default เป็น 'TASK'
-            const resolvedType = taskType || targetTask?.type || 'TASK';
             const table = resolvedType === 'CONTENT' ? 'contents' : 'tasks';
-
             const { error } = await supabase.from(table).delete().eq('id', taskId);
             if (error) throw error;
-            
+
+            // 4. Multi-Channel Admin Alert (In-App Snapshot + Web Push + Private LINE DM)
+            let notifiedAdmins = 0;
+            try {
+                notifiedAdmins = await dispatchTaskDeletedAdminAlert({
+                    taskId,
+                    resolvedType,
+                    taskSnapshot: targetTask,
+                    reason: finalReason,
+                    actor: currentUserProfile,
+                    allUsers,
+                });
+            } catch (notifErr) {
+                console.error('Failed to dispatch task deletion alert:', notifErr);
+            }
+
+            showToast(
+                notifiedAdmins > 0
+                    ? 'ลบงานและแจ้งเตือนหัวหน้าเรียบร้อยแล้ว 🗑️'
+                    : 'ลบงานเรียบร้อยแล้ว 🗑️',
+                'info'
+            );
+            return true;
         } catch (dbError) {
-             setTasks(previousTasks); // Rollback
-             showToast('ลบไม่สำเร็จ (กู้คืนข้อมูล)', 'error');
+            setTasks(previousTasks); // Rollback
+            showToast('ลบไม่สำเร็จ (กู้คืนข้อมูล)', 'error');
+            return false;
         }
     };
 
@@ -746,6 +811,32 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
                 }));
                 await insertAndDispatchNotifications(notifications, {
                     category: 'QC_REQUEST',
+                    senderId: currentUser.id
+                });
+            }
+
+            // Notify group teammates (excluding submitter and already-notified reviewers/admins)
+            const reviewerNotifiedSet = new Set(targetUserIds);
+            const teammateIds = Array.from(
+                new Set(
+                    (task.assigneeIds || []).filter(
+                        uid => uid && uid !== currentUser.id && !reviewerNotifiedSet.has(uid)
+                    )
+                )
+            );
+            if (teammateIds.length > 0) {
+                const teamNotifications = teammateIds.map(uid => ({
+                    user_id: uid,
+                    type: 'REVIEW',
+                    title: `📤 เพื่อนร่วมทีมส่งตรวจงานแล้ว: ${task.title}`,
+                    message: `${currentUser.name} ส่งตรวจงานนี้แล้ว (รอบที่ ${nextRound}) · สถานะเปลี่ยนเป็นรอตรวจ`,
+                    related_id: task.id,
+                    link_path: 'DASHBOARD',
+                    metadata: { taskId: task.id, round: nextRound, submittedBy: currentUser.id },
+                    is_read: false
+                }));
+                await insertAndDispatchNotifications(teamNotifications, {
+                    category: 'REVIEW',
                     senderId: currentUser.id
                 });
             }

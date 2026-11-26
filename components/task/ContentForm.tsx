@@ -12,6 +12,7 @@ import { useSponsorship } from '../../hooks/useSponsorship';
 import { SponsorshipDetail } from '../../types/task';
 import CollapsibleTagInput, { CollapsibleTagInputRef } from '../shared/CollapsibleTagInput';
 import { insertAndDispatchNotifications } from '../../utils/pushDispatcher';
+import { canDeleteTask } from '../../utils/taskPermissions';
 
 // Import Refactored Parts
 import CFHeader from './content-parts/CFHeader';
@@ -38,7 +39,7 @@ interface ContentFormProps {
     masterOptions: MasterOption[];
     currentUser?: User; 
     onSave: (task: Task) => void;
-    onDelete?: (taskId: string) => void;
+    onDelete?: (taskId: string) => Promise<boolean | void> | boolean | void;
     onClose: () => void;
 }
 
@@ -249,11 +250,9 @@ const ContentForm: React.FC<ContentFormProps> = ({
     };
 
     const handleDeleteTask = async () => {
-        console.log("handleDeleteTask called");
-        const confirmed = await showConfirm('แน่ใจนะว่าจะลบงานนี้? การกระทำนี้ไม่สามารถย้อนกลับได้', 'ยืนยันการลบ');
-        if (confirmed && initialData && onDelete) {
-            console.log("Delete confirmed, calling onDelete");
-            onDelete(initialData.id);
+        if (!initialData || !onDelete || !canDeleteTask(initialData, currentUser)) return;
+        const result = await onDelete(initialData.id);
+        if (result !== false) {
             onClose();
         }
     };
@@ -582,7 +581,7 @@ const ContentForm: React.FC<ContentFormProps> = ({
                             isSendingQC={isSendingQC}
                             canSendQC={isOwnerOrAssignee}
                             showSendQC={Boolean(shouldShowSendQC)}
-                            showDelete={Boolean(initialData && onDelete)}
+                            showDelete={Boolean(initialData && onDelete && canDeleteTask(initialData, currentUser))}
                         />
                     </div>
                 </form>

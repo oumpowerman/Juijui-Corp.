@@ -103,6 +103,7 @@ export interface ChecklistContextType {
     activePresetName: string | null;
     inventoryItems: InventoryItem[];
     isLoading: boolean;
+    isInventoryRefreshing: boolean;
 
     // 3-Round Shoot Session & History State
     activeShootSession: ActiveShootSessionState;
@@ -110,6 +111,7 @@ export interface ChecklistContextType {
     isSubmittingRound: boolean;
 
     loadChecklistData: () => Promise<void>;
+    refreshInventory: (force?: boolean) => Promise<void>;
     handleToggleChecklist: (id: string, currentStatus: boolean) => Promise<void>;
     handleAddChecklistItem: (text: string, categoryId: string) => Promise<void>;
     handleDeleteChecklistItem: (id: string) => Promise<void>;
@@ -132,7 +134,7 @@ export interface ChecklistContextType {
         updates: Partial<InventoryItem>,
         imageFile?: File
     ) => Promise<boolean>;
-    handleDeleteInventoryItem: (id: string) => Promise<void>;
+    handleDeleteInventoryItem: (id: string) => Promise<boolean>;
 
     // Shoot Session & Trip Report Actions
     handleUpdateShootSessionTitle: (title: string) => Promise<void>;

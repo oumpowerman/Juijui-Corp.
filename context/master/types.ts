@@ -9,8 +9,10 @@ export interface MasterDataContextType {
     inventoryItems: InventoryItem[];
     channels: Channel[];
     isLoading: boolean;
+    isInventoryRefreshing: boolean;
     fetchMasterOptions: () => Promise<void>;
     fetchChannels: () => Promise<void>;
+    refreshInventory: (force?: boolean) => Promise<void>;
     addMasterOption: (option: Omit<MasterOption, 'id'>) => Promise<boolean>;
     updateMasterOption: (option: MasterOption) => Promise<boolean>;
     deleteMasterOption: (id: string) => Promise<boolean>;
@@ -20,7 +22,7 @@ export interface MasterDataContextType {
     handleUpdateChannel: (updatedChannel: Channel, file?: File) => Promise<boolean>;
     handleDeleteChannel: (channelId: string) => Promise<boolean>;
     // Inventory Mutations
-    addInventoryItem: (item: any) => Promise<boolean>;
+    addInventoryItem: (item: any | any[]) => Promise<boolean>;
     updateInventoryItem: (item: any) => Promise<boolean>;
     deleteInventoryItem: (id: string) => Promise<boolean>;
     batchUpdateInventoryItems: (ids: string[], payload: any) => Promise<boolean>;

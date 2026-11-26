@@ -146,7 +146,7 @@ export const useAutoJudge = (currentUser: User | null) => {
             // =========================================================
 
             // =========================================================
-            // SECTION B: TASKS (งานที่ได้รับมอบหมาย) - Progressive Penalty
+            // SECTION B: TASKS (Handled server-side by pg_cron `task_late_penalty_cron`)
             // =========================================================
             await runTaskChecks(
                 today,

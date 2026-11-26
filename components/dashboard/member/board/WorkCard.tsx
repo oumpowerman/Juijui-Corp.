@@ -8,6 +8,8 @@ import { format, addDays, isBefore, isWeekend, startOfDay } from 'date-fns';
 import { useGlobalDialog } from '../../../../context/GlobalDialogContext';
 import { useMasterDataContext } from '../../../../context/MasterDataContext';
 import { useGameConfig } from '../../../../context/GameConfigContext';
+import { useUserSession } from '../../../../context/UserSessionContext';
+import { canDeleteTask } from '../../../../utils/taskPermissions';
 import { isHolidayOrException, isWorkingDay, getNextWorkingDay, countWorkingDaysBetween } from '../../../../utils/judgeUtils';
 
 const getPremiumStatusStyle = (status: string) => {
@@ -66,22 +68,15 @@ const WorkCard = React.memo(
         ({ 
             task, users, masterOptions, isDraggable, onDragStart, onClick, onContextMenu, onDelete, columnType, isUltimate = false 
         }, ref) => {
-            const { showConfirm } = useGlobalDialog();
+            const { currentUserProfile } = useUserSession();
+            const canDelete = Boolean(onDelete && canDeleteTask(task, currentUserProfile));
             const assigneeId = task.assigneeIds?.[0] || task.ideaOwnerIds?.[0];
             const user = users.find(u => u.id === assigneeId);
 
-    const handleDelete = async (e: React.MouseEvent) => {
+    const handleDelete = (e: React.MouseEvent) => {
         e.stopPropagation();
-        if (!onDelete) return;
-
-        const confirmed = await showConfirm(
-            `คุณแน่ใจหรือไม่ว่าต้องการลบงาน "${task.title}"?`,
-            'ยืนยันการลบงาน 🗑️'
-        );
-
-        if (confirmed) {
-            onDelete(task.id);
-        }
+        if (!onDelete || !canDelete) return;
+        onDelete(task.id);
     };
 
     // --- Type Config ---
@@ -349,7 +344,7 @@ const WorkCard = React.memo(
                 )}
  
                 <div className="flex items-center gap-1">
-                    {onDelete && (
+                    {canDelete && (
                         <button 
                             onClick={handleDelete}
                             className={`p-1.5 rounded-lg transition-all opacity-0 group-hover:opacity-100 ${

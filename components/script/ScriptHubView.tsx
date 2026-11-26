@@ -305,7 +305,7 @@ const ScriptHubView: React.FC<ScriptHubViewProps> = ({ currentUser, users, initi
 
     // --- RENDER LOGIC WITH ANIMATIONS ---
     return (
-        <AppBackground {...bgProps}>
+        <AppBackground {...bgProps} className="w-full max-w-full overflow-x-hidden">
             <AnimatePresence mode="wait">
                 {mode === 'LAB' ? (
                     <motion.div
@@ -389,13 +389,14 @@ const ScriptHubView: React.FC<ScriptHubViewProps> = ({ currentUser, users, initi
                 ) : (
                     <motion.div
                         key="hub-view"
-                        initial={{ opacity: 0, scale: 0.95, filter: 'blur(10px)' }}
-                        animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                        exit={{ opacity: 0, scale: 1.05, filter: 'blur(10px)' }}
+                        initial={{ opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -12 }}
                         transition={{ 
-                            duration: 0.5, 
-                            ease: [0.23, 1, 0.32, 1] 
+                            duration: 0.35, 
+                            ease: [0.23, 1, 0.32, 1] as const
                         }}
+                        className="w-full min-w-0"
                     >
                         {isFetchingDetail && createPortal(
                             <motion.div 
@@ -436,7 +437,7 @@ const ScriptHubView: React.FC<ScriptHubViewProps> = ({ currentUser, users, initi
                             document.body
                         )}
 
-                        <div className="max-w-[1600px] mx-auto p-6 md:p-8 pb-32 md:pb-16 space-y-8 animate-in fade-in duration-500">
+                        <div className="w-full min-w-0 max-w-[1600px] mx-auto p-4 sm:p-6 md:p-8 pb-32 md:pb-16 space-y-6 sm:space-y-8 animate-in fade-in duration-500">
                             
                             {/* 1. Header with Info Button */}
                             <ScriptHubHeader 
@@ -451,14 +452,14 @@ const ScriptHubView: React.FC<ScriptHubViewProps> = ({ currentUser, users, initi
                             <AnimatePresence mode="wait">
                                 <motion.div
                                     key={mode}
-                                    initial={{ opacity: 0, y: 20, filter: 'blur(10px)' }}
-                                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                                    exit={{ opacity: 0, y: -20, filter: 'blur(10px)' }}
+                                    initial={{ opacity: 0, y: 16 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={{ opacity: 0, y: -16 }}
                                     transition={{ 
-                                        duration: 0.4, 
-                                        ease: [0.23, 1, 0.32, 1] 
+                                        duration: 0.35, 
+                                        ease: [0.23, 1, 0.32, 1] as const
                                     }}
-                                    className="space-y-8"
+                                    className="space-y-6 sm:space-y-8 w-full min-w-0"
                                 >
                                     {/* 2. Dashboard Stats Grid */}
                                     <ScriptStatsGrid 
@@ -519,7 +520,7 @@ const ScriptHubView: React.FC<ScriptHubViewProps> = ({ currentUser, users, initi
                                         {/* Pagination Controls */}
                                         {totalCount > 0 && (
                                             <div className="
-                                            flex items-center justify-between pt-4
+                                            flex flex-col sm:flex-row items-center justify-between gap-3 pt-4
                                             p-4 rounded-3xl
                                             bg-white/70
                                             backdrop-blur-xl

@@ -14,7 +14,7 @@ interface GeneralTaskFormProps {
     masterOptions: MasterOption[];
     currentUser?: User; 
     onSave: (task: Task) => void;
-    onDelete?: (taskId: string) => void;
+    onDelete?: (taskId: string) => Promise<boolean | void> | boolean | void;
     onClose: () => void;
     projects?: Task[]; 
     channels?: Channel[]; // Add optional channels prop

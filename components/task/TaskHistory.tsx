@@ -112,33 +112,75 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ task, currentUser, onSaveTask
         };
     }, [task.id, task.type]);
 
+    const isAdmin = currentUser?.role?.toUpperCase() === 'ADMIN';
+    const isOwnerOrAssignee = Boolean(
+        currentUser && (
+            (task.assigneeIds || []).includes(currentUser.id) ||
+            (task.ideaOwnerIds || []).includes(currentUser.id) ||
+            (task.editorIds || []).includes(currentUser.id)
+        )
+    ) || isAdmin;
+
     const handleBookReview = async () => {
+        if (!isOwnerOrAssignee) {
+            await showAlert('🔒 เฉพาะผู้รับผิดชอบงานนี้หรือ Admin เท่านั้นที่สามารถจองคิวตรวจได้ครับ', 'ไม่มีสิทธิ์ดำเนินการ');
+            return;
+        }
         if (!task || !bookingDate || !bookingTime) return;
         const scheduledAt = new Date(`${bookingDate}T${bookingTime}`);
+        const filterCol = task.type === 'CONTENT' ? 'content_id' : 'task_id';
         
         try {
+            // Check DB for existing PENDING review to prevent duplicate rounds across teammates
+            const { data: existingReviews, error: checkError } = await supabase
+                .from('task_reviews')
+                .select('round, status')
+                .eq(filterCol, task.id)
+                .order('round', { ascending: false });
+
+            if (checkError) throw checkError;
+
+            const pendingReview = existingReviews?.find(r => r.status === 'PENDING');
+            if (pendingReview) {
+                await showAlert(
+                    `ตรวจพบรายการ "Draft ${pendingReview.round}" ที่รอการตรวจสอบอยู่แล้วในระบบ กรุณารอการตรวจสอบรอบนี้ให้เสร็จสิ้นก่อนครับ`,
+                    'ไม่สามารถจองคิวซ้ำได้'
+                );
+                return;
+            }
+
+            const existingRoundConflict = existingReviews?.some(r => r.round === bookingRound);
+            const maxRound = existingReviews && existingReviews.length > 0 ? existingReviews[0].round : 0;
+            const resolvedRound = existingRoundConflict ? maxRound + 1 : bookingRound;
+
             const { error } = await supabase.from('task_reviews').insert({
-                [task.type === 'CONTENT' ? 'content_id' : 'task_id']: task.id,
-                round: bookingRound,
+                [filterCol]: task.id,
+                round: resolvedRound,
                 scheduled_at: scheduledAt.toISOString(),
                 status: 'PENDING'
             });
-            if (error) throw error;
+            if (error) {
+                if (error.code === '23505') {
+                    await showAlert('เกิดการจองคิวตรวจซ้ำซ้อนในเวลาเดียวกัน กรุณารีเฟรชและลองใหม่อีกครั้ง', 'จองคิวซ้ำซ้อน');
+                    return;
+                }
+                throw error;
+            }
             
             await supabase.from('task_logs').insert({
-                [task.type === 'CONTENT' ? 'content_id' : 'task_id']: task.id,
+                [filterCol]: task.id,
                 action: 'REVIEW_BOOKED',
-                details: `จองคิวตรวจ Draft ${bookingRound} วันที่ ${format(scheduledAt, 'dd MMM HH:mm')}`,
+                details: `จองคิวตรวจ Draft ${resolvedRound} วันที่ ${format(scheduledAt, 'dd MMM HH:mm')}`,
                 user_id: currentUser?.id,
                 metadata: {
                     category: 'STATUS_QC',
-                    round: bookingRound,
+                    round: resolvedRound,
                     scheduledAt: scheduledAt.toISOString()
                 }
             });
 
             onSaveTask({ ...task, status: 'FEEDBACK' });
-            showAlert('จองคิวตรวจเรียบร้อย!', 'สำเร็จ');
+            showAlert(`จองคิวตรวจ Draft ${resolvedRound} เรียบร้อย!`, 'สำเร็จ');
         } catch (e) {
             showAlert('จองคิวไม่สำเร็จ', 'ข้อผิดพลาด');
         }
@@ -348,6 +390,7 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ task, currentUser, onSaveTask
                     })}
                 </div>
 
+                {isOwnerOrAssignee && (
                 <details className="mt-8 group">
                     <summary className="list-none flex items-center gap-2 cursor-pointer text-xs font-bold text-purple-500 hover:text-purple-700 transition-colors">
                         <span className="border-b border-dashed border-purple-300">จองคิวตรวจเอง</span>
@@ -406,6 +449,7 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ task, currentUser, onSaveTask
                         onSelect={(time) => setBookingTime(time)}
                     />
                 </details>
+                )}
             </div>
 
             {/* 2. Audit Logs */}

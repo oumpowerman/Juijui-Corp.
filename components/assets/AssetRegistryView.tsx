@@ -34,7 +34,7 @@ const AssetRegistryView: React.FC<AssetRegistryViewProps> = ({ users, masterOpti
         assets, totalCount, stats, 
         saveAsset, deleteAsset, cloneAsset, importAssets, fetchAssets, updateStock, 
         batchGroupAssets, batchUngroupAssets,
-        isLoading, allTags 
+        isLoading, isInventoryRefreshing, refreshInventory, allTags 
     } = useAssets();
     
     const { showConfirm } = useGlobalDialog();
@@ -101,6 +101,11 @@ const AssetRegistryView: React.FC<AssetRegistryViewProps> = ({ users, masterOpti
             return success;
         }
     });
+
+    // Ensure latest inventory is synced from server when entering Asset Registry
+    useEffect(() => {
+        refreshInventory(true);
+    }, [refreshInventory]);
 
     // Initial Fetch & Filter Changes
     useEffect(() => {
@@ -258,6 +263,8 @@ const AssetRegistryView: React.FC<AssetRegistryViewProps> = ({ users, masterOpti
                             viewMode={viewMode} setViewMode={setViewMode}
                             expandedStack={expandedStack} setExpandedStack={setExpandedStack}
                             onImport={handleImportWrapper}
+                            onRefresh={() => refreshInventory(true)}
+                            isRefreshing={isInventoryRefreshing}
                             onCreate={() => { setEditingAsset(null); setIsModalOpen(true); }}
                             isSelectionMode={isSelectionMode} // NEW
                             setIsSelectionMode={setIsSelectionMode} // NEW

@@ -85,19 +85,6 @@ export const GlobalRealtimeSync = () => {
             .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
                 invalidateDebounced(['profiles']);
             })
-            // Tasks & Contents
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, (payload) => {
-                if (isCurrentOrgEvent(payload)) invalidateDebounced(['tasks']);
-            })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'contents' }, (payload) => {
-                if (isCurrentOrgEvent(payload)) invalidateDebounced(['contents']);
-            })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'task_reviews' }, (payload) => {
-                if (isCurrentOrgEvent(payload)) {
-                    invalidateDebounced(['tasks']);
-                    invalidateDebounced(['contents']);
-                }
-            })
             // KPI
             .on('postgres_changes', { event: '*', schema: 'public', table: 'kpi_configs' }, (payload) => {
                 if (isCurrentOrgEvent(payload)) invalidateDebounced(['kpi_configs']);

@@ -72,6 +72,10 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const isInitialLoadRef = useRef(true);
     const [isAllLoaded, setIsAllLoaded] = useState(false);
 
+    // In-memory cache & in-flight deduplication for fetchCompletedTasks to prevent repeated DONE scans
+    const completedFetchCacheRef = useRef<Map<string, number>>(new Map());
+    const completedInFlightRef = useRef<Set<string>>(new Set());
+
     // 🚀 FIX ISSUE 4: Local Caching scoped by activeOrgId to mitigate range expansion delays
     useEffect(() => {
         try {
@@ -165,43 +169,23 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 tasksQuery = tasksQuery.or('content_id.is.null,show_on_board.eq.true');
             }
 
-            // 🚀 STAGE 1: Exclude standard DONE tasks from the main date range sweep (Massive speedup!)
+            // 🚀 STAGE 1: Exclude standard DONE tasks from the main date range sweep
             tasksQuery = tasksQuery.neq('status', 'DONE');
 
-            // 🚀 STAGE 2: Pre-fetch only the 7 latest completed tasks for each active team member in this organization
-            let doneTasks: any[] = [];
-            try {
-                const { data: orgMembers } = await supabase
-                    .from('organization_members')
-                    .select('user_id')
-                    .eq('org_id', currentOrgId)
-                    .eq('status', 'ACTIVE');
+            // 🚀 STAGE 2: Single consolidated query for recent DONE tasks in the organization (replaces N+1 per-member queries)
+            const recentDoneQuery = supabase
+                .from('tasks')
+                .select(forceFull ? TASK_FULL_SELECT_FIELDS : TASK_SUMMARY_FIELDS)
+                .eq('org_id', currentOrgId)
+                .eq('status', 'DONE')
+                .order('end_date', { ascending: false })
+                .limit(80);
 
-                const memberUserIds = (orgMembers || []).map((m: any) => m.user_id).filter(Boolean);
-
-                if (memberUserIds.length > 0) {
-                    const userPromises = memberUserIds.map(async (uid: string) => {
-                        const { data } = await supabase
-                            .from('tasks')
-                            .select(forceFull ? TASK_FULL_SELECT_FIELDS : TASK_SUMMARY_FIELDS)
-                            .eq('org_id', currentOrgId)
-                            .eq('status', 'DONE')
-                            .contains('assignee_ids', [uid])
-                            .order('updated_at', { ascending: false })
-                            .limit(7);
-                        return data || [];
-                    });
-                    const doneResults = await Promise.all(userPromises);
-                    doneTasks = doneResults.flat();
-                }
-            } catch (err) {
-                console.warn('Could not pre-fetch 7 latest done tasks per user:', err);
-            }
-
-            // 🚀 STAGE 3: Concurrent Fetching (Promise.all)
-            const [contentsResult, tasksResult] = await Promise.all([
+            // 🚀 STAGE 3: Concurrent Fetching (Promise.all with 3 queries instead of 20+)
+            const [contentsResult, tasksResult, doneResult] = await Promise.all([
                 contentsQuery,
-                tasksQuery
+                tasksQuery,
+                recentDoneQuery
             ]);
 
             let newTasks: Task[] = [];
@@ -216,9 +200,9 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 newTasks = [...newTasks, ...tasksResult.data.map(d => mapSupabaseToTask(d, 'TASK', !forceFull))];
             }
 
-            // Merge in the 7 latest DONE tasks per user while avoiding duplicates
-            if (doneTasks && doneTasks.length > 0) {
-                const mappedDone = doneTasks.map(d => mapSupabaseToTask(d, 'TASK', !forceFull));
+            // Merge in recent DONE tasks while avoiding duplicates
+            if (!doneResult.error && doneResult.data && doneResult.data.length > 0) {
+                const mappedDone = doneResult.data.map(d => mapSupabaseToTask(d, 'TASK', !forceFull));
                 const existingTaskIds = new Set(newTasks.map(t => t.id));
                 const uniqueDone = mappedDone.filter(t => !existingTaskIds.has(t.id));
                 newTasks = [...newTasks, ...uniqueDone];
@@ -233,12 +217,28 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             isFetchingRef.current = false;
             isInitialLoadRef.current = false;
         }
-    }, [dateRange, isAllLoaded, mapSupabaseToTask]);
+    }, [dateRange, isAllLoaded, mapSupabaseToTask, setTasks]);
 
-    // 🚀 LATEST REQUIREMENT: Lazy/On-Demand Completed Tasks Loader
+    // 🚀 Lazy/On-Demand Completed Tasks Loader with In-Memory Cache & Deduplication
     const fetchCompletedTasks = useCallback(async (params?: { userId?: string; limit?: number; startDate?: Date; endDate?: Date }) => {
-        setIsFetching(true);
         const currentOrgId = getActiveOrgIdSync();
+        const startKey = params?.startDate ? format(params.startDate, 'yyyy-MM-dd') : 'none';
+        const endKey = params?.endDate ? format(params.endDate, 'yyyy-MM-dd') : 'none';
+        const userKey = params?.userId || 'all';
+        const limitVal = params?.limit || 150;
+        const cacheKey = `${currentOrgId}:${userKey}:${startKey}:${endKey}:${limitVal}`;
+
+        const COMPLETED_CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes TTL
+        const lastFetchedAt = completedFetchCacheRef.current.get(cacheKey);
+        if (lastFetchedAt && (Date.now() - lastFetchedAt < COMPLETED_CACHE_TTL_MS)) {
+            return;
+        }
+        if (completedInFlightRef.current.has(cacheKey)) {
+            return;
+        }
+
+        completedInFlightRef.current.add(cacheKey);
+        setIsFetching(true);
         try {
             let query = supabase
                 .from('tasks')
@@ -255,29 +255,31 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (params?.endDate) {
                 query = query.lte('start_date', params.endDate.toISOString());
             }
-            if (params?.limit) {
-                query = query.limit(params.limit);
-            } else if (!params?.startDate && !params?.endDate) {
-                query = query.limit(100);
-            }
+
+            query = query
+                .order('end_date', { ascending: false })
+                .limit(limitVal);
 
             const { data, error } = await query;
             if (error) throw error;
 
+            completedFetchCacheRef.current.set(cacheKey, Date.now());
+
             if (data) {
-                const mapped = data.map(d => mapSupabaseToTask(d, 'TASK', false));
+                const mapped = data.map(d => mapSupabaseToTask(d, 'TASK', true));
                 setTasks(prev => {
                     const existingIds = new Set(prev.map(t => t.id));
                     const uniqueNew = mapped.filter(t => !existingIds.has(t.id));
-                    return [...prev, ...uniqueNew];
+                    return uniqueNew.length > 0 ? [...prev, ...uniqueNew] : prev;
                 });
             }
         } catch (err) {
             console.error('fetchCompletedTasks failed:', err);
         } finally {
+            completedInFlightRef.current.delete(cacheKey);
             setIsFetching(false);
         }
-    }, [mapSupabaseToTask]);
+    }, [mapSupabaseToTask, setTasks]);
 
     const fetchSubTasks = useCallback(async (contentId: string): Promise<Task[]> => {
         const currentOrgId = getActiveOrgIdSync();
@@ -410,11 +412,18 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setIsAllLoaded(false);
             isFetchingRef.current = false;
             isInitialLoadRef.current = true;
+            completedFetchCacheRef.current.clear();
+            completedInFlightRef.current.clear();
             fetchTasks(true);
         };
         window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
         return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
     }, [fetchTasks]);
+
+    const realtimeStateRef = useRef({ dateRange, isAllLoaded, fetchTasks });
+    useEffect(() => {
+        realtimeStateRef.current = { dateRange, isAllLoaded, fetchTasks };
+    }, [dateRange, isAllLoaded, fetchTasks]);
 
     // --- REALTIME CONNECTION (SINGLE INSTANCE PER ORG) ---
     useEffect(() => {
@@ -423,6 +432,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const pendingTaskIds = new Set<string>();
         const pendingContentIds = new Set<string>();
         let batchFlushTimer: ReturnType<typeof setTimeout> | null = null;
+        let hasSubscribedOnce = false;
 
         const flushQueuedHydration = async () => {
             const taskIds = Array.from(pendingTaskIds);
@@ -455,6 +465,8 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
                 if (hydratedTasks.length === 0) return;
 
+                const { dateRange: curRange, isAllLoaded: curAllLoaded } = realtimeStateRef.current;
+
                 setTasks(current => {
                     const existingIds = new Set(current.map(t => t.id));
                     const additions: Task[] = [];
@@ -462,9 +474,9 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     hydratedTasks.forEach(newTask => {
                         if (existingIds.has(newTask.id)) return;
                         const isScheduledInRange = newTask.startDate && newTask.endDate &&
-                            newTask.endDate >= dateRange.start && newTask.startDate <= dateRange.end;
+                            newTask.endDate >= curRange.start && newTask.startDate <= curRange.end;
                         const isDoneOrApprove = newTask.status && (newTask.status.toLowerCase().includes('done') || newTask.status.toLowerCase().includes('approve'));
-                        const allowUnscheduled = isAllLoaded || (type === 'CONTENT' ? isDoneOrApprove : (newTask.showOnBoard));
+                        const allowUnscheduled = curAllLoaded || (type === 'CONTENT' ? isDoneOrApprove : (newTask.showOnBoard));
 
                         if ((newTask.isUnscheduled && allowUnscheduled) || (!newTask.isUnscheduled && isScheduledInRange)) {
                             additions.push(newTask);
@@ -503,6 +515,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     queueRecordHydration(payload.new.id, type);
                 }
             } else if (payload.eventType === 'UPDATE') {
+                const { dateRange: curRange, isAllLoaded: curAllLoaded } = realtimeStateRef.current;
                 // 🚀 SMART STATE HYDRATION:
                 setTasks(prev => {
                     const existingTask = prev.find(t => t.id === payload.new.id);
@@ -526,10 +539,10 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                         };
 
                         const isScheduledInRange = mergedTask.startDate && mergedTask.endDate && 
-                            mergedTask.endDate >= dateRange.start && mergedTask.startDate <= dateRange.end;
+                            mergedTask.endDate >= curRange.start && mergedTask.startDate <= curRange.end;
                         
                         const isDoneOrApprove = mergedTask.status && (mergedTask.status.toLowerCase().includes('done') || mergedTask.status.toLowerCase().includes('approve'));
-                        const allowUnscheduled = isAllLoaded || (type === 'CONTENT' ? isDoneOrApprove : (mergedTask.showOnBoard));
+                        const allowUnscheduled = curAllLoaded || (type === 'CONTENT' ? isDoneOrApprove : (mergedTask.showOnBoard));
 
                         if ((mergedTask.isUnscheduled && allowUnscheduled) || (!mergedTask.isUnscheduled && isScheduledInRange)) {
                             return prev.map(t => t.id === payload.new.id ? mergedTask : t);
@@ -606,7 +619,6 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 });
             })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'content_analytics' }, (payload) => {
-                const eventType = payload.eventType;
                 const newRecord = payload.new as any;
                 const oldRecord = payload.old as any;
                 const contentId = newRecord?.content_id || oldRecord?.content_id;
@@ -649,10 +661,11 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             .subscribe((status) => {
                 if (status === 'SUBSCRIBED') {
                     console.log('✅ [TaskContext] Realtime Connected!');
-                    if (!isInitialLoadRef.current) {
-                        console.log('🔄 [TaskContext] Re-syncing tasks...');
-                        fetchTasks();
+                    if (hasSubscribedOnce && !isInitialLoadRef.current) {
+                        console.log('🔄 [TaskContext] Re-syncing tasks after reconnect...');
+                        realtimeStateRef.current.fetchTasks();
                     }
+                    hasSubscribedOnce = true;
                 }
             });
 
@@ -666,7 +679,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             pendingContentIds.clear();
             supabase.removeChannel(channel); 
         };
-    }, [fetchTasks, mapSupabaseToTask, activeOrgId]);
+    }, [mapSupabaseToTask, activeOrgId, setTasks]);
 
     return (
         <TaskContext.Provider value={{

@@ -221,8 +221,9 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     useEffect(() => {
         fetchArticles();
 
-        // 1. Listen to system_metadata for version updates (Delta Sync Versioning)
-        const metadataChannel = supabase.channel(getOrgChannelName('wiki-metadata-changes', activeOrgId))
+        // Consolidated Wiki Realtime Channel (system_metadata version + wiki_articles delta sync)
+        const wikiChannel = supabase
+            .channel(getOrgChannelName('wiki-consolidated', activeOrgId))
             .on('postgres_changes', { 
                 event: 'UPDATE', 
                 schema: 'public', 
@@ -241,11 +242,7 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
                         }
                     }, 2000);
                 }
-            }).subscribe();
-
-        // 2. Listen to wiki_articles for content changes (Delta Sync Content)
-        const articlesChannel = supabase
-            .channel(getOrgChannelName('wiki-articles-changes', activeOrgId))
+            })
             .on(
                 'postgres_changes', 
                 { event: '*', schema: 'public', table: 'wiki_articles' }, 
@@ -284,8 +281,7 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
             .subscribe();
 
         return () => {
-            supabase.removeChannel(metadataChannel);
-            supabase.removeChannel(articlesChannel);
+            supabase.removeChannel(wikiChannel);
         };
     }, [fetchArticles, mapArticle, activeOrgId]);
 

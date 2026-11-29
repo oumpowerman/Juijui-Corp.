@@ -16,7 +16,18 @@ export const ScreenSessionLimiter: React.FC<{ user: any }> = ({ user }) => {
   const [isSyncing, setIsSyncing] = useState(true);
   const [activeScreensList, setActiveScreensList] = useState<any[]>([]);
   const [takeoverLoading, setTakeoverLoading] = useState(false);
-  const [tick, setTick] = useState(0);
+  const [, setTick] = useState(0);
+
+  // Refs to avoid tearing down and re-creating intervals/channels on state changes
+  const isKickedRef = React.useRef(isKicked);
+  const isBlockedRef = React.useRef(isBlocked);
+  const isRegisteredRef = React.useRef(isRegistered);
+  const tableExistsRef = React.useRef(tableExists);
+
+  useEffect(() => { isKickedRef.current = isKicked; }, [isKicked]);
+  useEffect(() => { isBlockedRef.current = isBlocked; }, [isBlocked]);
+  useEffect(() => { isRegisteredRef.current = isRegistered; }, [isRegistered]);
+  useEffect(() => { tableExistsRef.current = tableExists; }, [tableExists]);
 
   // Generate a distinct UUID for this browser tab/session if not already present
   const getTabId = (): string => {
@@ -29,9 +40,13 @@ export const ScreenSessionLimiter: React.FC<{ user: any }> = ({ user }) => {
   };
 
   const tabId = getTabId();
+  const SESSION_EXPIRY_MS = 300 * 1000; // 5 minutes expiry window
+  const HEARTBEAT_INTERVAL_MS = 150 * 1000; // 2.5 minutes heartbeat (only when visible)
+  const BACKUP_VERIFY_INTERVAL_MS = 120 * 1000; // 2 minutes backup verify (Realtime + focus handle instant checks)
 
   const verifySessionStillActive = async () => {
-    if (!user?.id || !tableExists || isKicked || isBlocked || !isRegistered) return;
+    if (!user?.id || !tableExistsRef.current || isKickedRef.current || isBlockedRef.current || !isRegisteredRef.current) return;
+    if (document.visibilityState !== 'visible') return;
     try {
       const { data, error } = await supabase
         .from('user_screens')
@@ -58,19 +73,19 @@ export const ScreenSessionLimiter: React.FC<{ user: any }> = ({ user }) => {
     if (!isBlocked) return;
     const interval = setInterval(() => {
       setTick(prev => prev + 1);
-    }, 1000);
+    }, 5000);
     return () => clearInterval(interval);
   }, [isBlocked]);
 
   const cleanUpAndCheck = async () => {
-    if (!user?.id || !tableExists) {
+    if (!user?.id || !tableExistsRef.current) {
       setIsSyncing(false);
       return;
     }
 
     try {
-      // 1. Delete outdated screens (older than 120 seconds) for this user to keep database clean
-      const expiryTime = new Date(Date.now() - 120 * 1000).toISOString();
+      // 1. Delete outdated screens (older than 5 minutes) for this user to keep database clean
+      const expiryTime = new Date(Date.now() - SESSION_EXPIRY_MS).toISOString();
       await supabase
         .from('user_screens')
         .delete()
@@ -84,8 +99,13 @@ export const ScreenSessionLimiter: React.FC<{ user: any }> = ({ user }) => {
         .eq('user_id', user.id);
 
       if (error) {
-        if (error.code === '42P01' || error.message?.includes('does not exist')) {
-          console.warn("⚠️ user_screens table does not exist. Concurrency limits are inactive until migrations run.");
+        if (
+          error.code === '42P01' ||
+          error.code === '42501' ||
+          error.message?.includes('does not exist') ||
+          error.message?.includes('row-level security')
+        ) {
+          console.warn("⚠️ user_screens table missing or blocked by RLS (42501). Disabling screen session limiter heartbeats until migration runs.");
           setTableExists(false);
           setIsSyncing(false);
           return;
@@ -93,7 +113,7 @@ export const ScreenSessionLimiter: React.FC<{ user: any }> = ({ user }) => {
         throw error;
       }
 
-      const active = (screens || []).filter(s => new Date(s.last_seen_at).getTime() > Date.now() - 120000);
+      const active = (screens || []).filter(s => new Date(s.last_seen_at).getTime() > Date.now() - SESSION_EXPIRY_MS);
       setActiveScreensList(active);
 
       const isAlreadyRegistered = active.some(s => s.id === tabId);
@@ -102,13 +122,29 @@ export const ScreenSessionLimiter: React.FC<{ user: any }> = ({ user }) => {
         setIsBlocked(true);
       } else {
         // Register current screen
-        await supabase
+        const { error: upsertError } = await supabase
           .from('user_screens')
           .upsert({
             id: tabId,
             user_id: user.id,
             last_seen_at: new Date().toISOString()
           });
+
+        if (upsertError) {
+          if (
+            upsertError.code === '42501' ||
+            upsertError.code === '42P01' ||
+            upsertError.message?.includes('row-level security') ||
+            upsertError.message?.includes('does not exist')
+          ) {
+            console.warn("⚠️ user_screens upsert blocked by RLS (42501). Circuit-breaking heartbeat loop.");
+            setTableExists(false);
+            setIsBlocked(false);
+            return;
+          }
+          throw upsertError;
+        }
+
         setIsBlocked(false);
         setIsRegistered(true);
       }
@@ -129,34 +165,50 @@ export const ScreenSessionLimiter: React.FC<{ user: any }> = ({ user }) => {
 
     cleanUpAndCheck();
 
-    // Heartbeat every 30 seconds to preserve this session
-    const heartbeatInterval = setInterval(async () => {
-      // Don't issue heartbeat if blocked or kicked
-      if (isBlocked || isKicked) return;
+    const sendHeartbeatIfVisible = async () => {
+      if (isBlockedRef.current || isKickedRef.current || !tableExistsRef.current) return;
+      if (document.visibilityState !== 'visible') return;
 
       try {
-        await supabase
+        const { error: hbError } = await supabase
           .from('user_screens')
           .upsert({
             id: tabId,
             user_id: user.id,
             last_seen_at: new Date().toISOString()
           });
+
+        if (hbError) {
+          if (
+            hbError.code === '42501' ||
+            hbError.code === '42P01' ||
+            hbError.message?.includes('row-level security') ||
+            hbError.message?.includes('does not exist')
+          ) {
+            console.warn("⚠️ user_screens heartbeat blocked by RLS (42501). Stopping future heartbeats.");
+            setTableExists(false);
+          }
+        }
       } catch (err) {
         console.warn("Screen limiter heartbeat error:", err);
       }
-    }, 30000);
+    };
 
-    // Fast backup check: If this tab's record gets deleted, evict. Run every 10 seconds.
+    // Heartbeat every 2.5 minutes when tab is visible to minimize Write IO
+    const heartbeatInterval = setInterval(sendHeartbeatIfVisible, HEARTBEAT_INTERVAL_MS);
+
+    // Low-frequency backup check every 2 minutes when visible (Realtime + focus handle immediate checks)
     const verifyInterval = setInterval(() => {
       if (document.visibilityState === 'visible') {
         verifySessionStillActive();
       }
-    }, 10000);
+    }, BACKUP_VERIFY_INTERVAL_MS);
 
     // Immediate check on gain focus or visibility change to ensure instant reaction
     const handleFocusCheck = () => {
-      verifySessionStillActive();
+      if (document.visibilityState === 'visible') {
+        verifySessionStillActive();
+      }
     };
 
     window.addEventListener('focus', handleFocusCheck);
@@ -189,7 +241,8 @@ export const ScreenSessionLimiter: React.FC<{ user: any }> = ({ user }) => {
       document.removeEventListener('visibilitychange', handleFocusCheck);
       supabase.removeChannel(screenSubscription);
     };
-  }, [user?.id, tableExists, isBlocked, isKicked]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, tableExists]);
 
   const handleManualSignOut = async () => {
     try {
@@ -219,13 +272,19 @@ export const ScreenSessionLimiter: React.FC<{ user: any }> = ({ user }) => {
       }
 
       // Upsert current session
-      await supabase
+      const { error: takeoverError } = await supabase
         .from('user_screens')
         .upsert({
           id: tabId,
           user_id: user.id,
           last_seen_at: new Date().toISOString()
         });
+
+      if (takeoverError && (takeoverError.code === '42501' || takeoverError.code === '42P01')) {
+        setTableExists(false);
+        setIsBlocked(false);
+        return;
+      }
 
       setIsBlocked(false);
       setIsRegistered(true);

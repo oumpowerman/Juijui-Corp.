@@ -427,8 +427,7 @@ export const useCalendar = ({ tasks, userId, onMoveTask, onDuplicateTask }: UseC
                 value: scopedChip.value,
                 color_theme: scopedChip.colorTheme,
                 scope: scopedChip.scope || 'CONTENT',
-                mode: scopedChip.mode || 'INCLUDE',
-                updated_at: new Date().toISOString()
+                mode: scopedChip.mode || 'INCLUDE'
             };
 
             const payloadWithOrg = hasOrgIdColumnRef.current && currentOrgId

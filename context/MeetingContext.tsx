@@ -32,7 +32,7 @@ interface MeetingContextType {
 const MeetingContext = createContext<MeetingContextType | undefined>(undefined);
 
 const EXTENDED_LIST_SELECT = 'id, title, date, start_time, end_time, category, attendees, attendance, tags, assets, author_id, created_at, updated_at, reference_meeting_id, meeting_type, meet_url, meet_platform, google_calendar_event_id, google_calendar_link';
-const BASE_LIST_SELECT = 'id, title, date, start_time, end_time, category, attendees, attendance, tags, assets, author_id, created_at, updated_at, reference_meeting_id';
+const BASE_LIST_SELECT = 'id, title, date, start_time, end_time, category, attendees, attendance, tags, assets, author_id, created_at, reference_meeting_id';
 
 export const MeetingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [meetings, setMeetings] = useState<MeetingLog[]>([]);
@@ -85,7 +85,7 @@ export const MeetingProvider: React.FC<{ children: React.ReactNode }> = ({ child
             googleCalendarEventId: m.google_calendar_event_id || meta.googleCalendarEventId || undefined,
             googleCalendarLink: m.google_calendar_link || meta.googleCalendarLink || undefined,
             createdAt: new Date(m.created_at),
-            updatedAt: new Date(m.updated_at),
+            updatedAt: m.updated_at ? new Date(m.updated_at) : new Date(m.created_at),
             authorId: m.author_id,
             isPartial: m.content === undefined || m.content === null
         };

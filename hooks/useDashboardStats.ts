@@ -286,19 +286,44 @@ export const useDashboardStats = (tasks: Task[], currentUser: User) => {
         fetchAttendance();
     }, [masterOptions]); // Run when master options load
 
-    // --- Server-side Stats Aggregate Fetching Effect with Robust Client Fallback ---
-    useEffect(() => {
-        let active = true;
+    // --- In-Memory Stats Aggregation (Zero DB IO on Realtime task updates) ---
+    const clientStats = useMemo(() => {
+        if (!configs || configs.length === 0) {
+            return {
+                cardStats: [],
+                chartData: [],
+                totalFilteredTasks: 0,
+                progressPercentage: 0
+            };
+        }
+        return computeClientStats(
+            tasks,
+            configs,
+            timeRange,
+            customDays,
+            viewScope,
+            currentUser?.id || ''
+        );
+    }, [tasks, configs, timeRange, customDays, viewScope, currentUser?.id]);
 
+    // Keep stats synchronized with in-memory clientStats immediately
+    useEffect(() => {
         if (configs && configs.length > 0) {
-            const immediate = computeClientStats(tasks, configs, timeRange, customDays, viewScope, currentUser?.id || '');
-            setStats(immediate);
+            setStats(clientStats);
             setStatsLoading(false);
         } else {
             setStatsLoading(true);
         }
+    }, [clientStats, configs]);
 
-        const fetchStats = async () => {
+    // Only query server-side stats when user explicitly selects ALL time or deep custom range (> 90 days)
+    // Never include `tasks` in dependencies so Realtime task mutations never trigger full-table backend scans
+    useEffect(() => {
+        const needsDeepHistoricalFetch = timeRange === 'ALL' || (timeRange === 'CUSTOM' && customDays > 90);
+        if (!needsDeepHistoricalFetch) return;
+
+        let active = true;
+        const timer = setTimeout(async () => {
             try {
                 const params = new URLSearchParams({
                     timeRange,
@@ -307,8 +332,8 @@ export const useDashboardStats = (tasks: Task[], currentUser: User) => {
                     userId: currentUser?.id || ''
                 });
                 const res = await fetch(`/api/dashboard/stats?${params.toString()}`);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                
+                if (!res.ok) return;
+
                 const contentType = res.headers.get('content-type');
                 if (contentType && contentType.includes('application/json')) {
                     const json = await res.json();
@@ -319,29 +344,18 @@ export const useDashboardStats = (tasks: Task[], currentUser: User) => {
                             totalFilteredTasks: json.totalFilteredTasks || 0,
                             progressPercentage: json.progressPercentage || 0
                         });
-                        return;
                     }
                 }
-                throw new Error('Invalid JSON response');
-            } catch (err) {
-                // Fallback seamlessly to client-side computation using tasks & configs
-                if (active && configs && configs.length > 0) {
-                    const fallback = computeClientStats(tasks, configs, timeRange, customDays, viewScope, currentUser?.id || '');
-                    setStats(fallback);
-                }
-            } finally {
-                if (active) {
-                    setStatsLoading(false);
-                }
+            } catch {
+                // In-memory clientStats is already active as primary source
             }
-        };
-
-        fetchStats();
+        }, 300);
 
         return () => {
             active = false;
+            clearTimeout(timer);
         };
-    }, [timeRange, customDays, viewScope, currentUser?.id, tasks, configs]); // Live reactivity lock!
+    }, [timeRange, customDays, viewScope, currentUser?.id]);
 
     // --- Chart Data Color Mapper ---
     const chartData = useMemo(() => {

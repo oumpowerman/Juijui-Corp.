@@ -153,11 +153,14 @@ const TeamView: React.FC<TeamViewProps> = ({
 
   // 🚀 Lazy-load completed tasks for this week's Team View on-demand (only when TeamView is open)
   const { fetchCompletedTasks } = useTaskContext();
+  const startTime = start ? start.getTime() : 0;
+  const endTime = end ? end.getTime() : 0;
   useEffect(() => {
       if (start && end) {
           fetchCompletedTasks({ startDate: start, endDate: end });
       }
-  }, [start, end, fetchCompletedTasks]);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startTime, endTime, fetchCompletedTasks]);
 
   // --- Pool Tasks Logic (Global, not per user) ---
   const { teamPoolTasks, unassignedTasks } = useMemo(() => {

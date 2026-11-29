@@ -100,7 +100,8 @@ export const MasterDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             }, 1500);
         };
 
-        const metadataChannel = supabase.channel(getOrgChannelName('system-metadata-changes', activeOrgId))
+        const masterDataChannel = supabase
+            .channel(getOrgChannelName('master-data-consolidated', activeOrgId))
             .on('postgres_changes', { 
                 event: 'UPDATE', 
                 schema: 'public', 
@@ -140,19 +141,13 @@ export const MasterDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                         });
                     }
                 }
-            }).subscribe();
-
-        const holidaysChannel = supabase.channel(getOrgChannelName('global-annual-holidays', activeOrgId))
+            })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'annual_holidays' }, () => {
                 handlersRef.current.calendarDomain.loadCalendarData();
-            }).subscribe();
-
-        const exceptionsChannel = supabase.channel(getOrgChannelName('global-calendar-exceptions', activeOrgId))
+            })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'calendar_exceptions' }, () => {
                 handlersRef.current.calendarDomain.loadCalendarData();
-            }).subscribe();
-
-        const optionsChannel = supabase.channel(getOrgChannelName('global-master-options', activeOrgId))
+            })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'master_options' }, (payload) => {
                 const { masterOptionsDomain: optDomain } = handlersRef.current;
                 if (!optDomain.isMutatingOptionsCache.current) {
@@ -163,9 +158,7 @@ export const MasterDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                         optDomain.updateOptionsLocalCache(payload.eventType === 'INSERT' ? 'ADD' : 'UPDATE', payload.new, true);
                     }
                 }
-            }).subscribe();
-
-        const inventoryChannel = supabase.channel(getOrgChannelName('global-inventory-items', activeOrgId))
+            })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'inventory_items' }, (payload) => {
                 const { inventoryDomain: invDomain } = handlersRef.current;
                 const eventOrgId = (payload.new as any)?.org_id || (payload.old as any)?.org_id;
@@ -186,9 +179,7 @@ export const MasterDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                         invDomain.updateInventoryLocalCache(payload.eventType === 'INSERT' ? 'ADD' : 'UPDATE', payload.new, true);
                     }
                 }
-            }).subscribe();
-
-        const channelsChannel = supabase.channel(getOrgChannelName('global-channels', activeOrgId))
+            })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'channels' }, (payload) => {
                 const { channelsDomain: chDomain } = handlersRef.current;
                 if (!chDomain.isMutatingChannelsCache.current) {
@@ -199,17 +190,13 @@ export const MasterDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                         chDomain.updateChannelsLocalCache(payload.eventType === 'INSERT' ? 'ADD' : 'UPDATE', payload.new, true);
                     }
                 }
-            }).subscribe();
+            })
+            .subscribe();
 
         return () => {
             Object.values(healingTimersRef.current).forEach(clearTimeout);
             healingTimersRef.current = {};
-            supabase.removeChannel(metadataChannel);
-            supabase.removeChannel(holidaysChannel);
-            supabase.removeChannel(exceptionsChannel);
-            supabase.removeChannel(optionsChannel);
-            supabase.removeChannel(inventoryChannel);
-            supabase.removeChannel(channelsChannel);
+            supabase.removeChannel(masterDataChannel);
         };
     }, [activeOrgId]);
 

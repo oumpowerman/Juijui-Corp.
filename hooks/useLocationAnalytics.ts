@@ -3,13 +3,14 @@ import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { format, startOfMonth, endOfMonth, isWithinInterval, subDays, differenceInCalendarDays } from 'date-fns';
 import { LocationStat } from '../types';
-
+import { getActiveOrgIdSync, getOrgChannelName } from '../lib/tenantStorage';
 import { useMasterData } from './useMasterData';
 
 export type DateRangeType = 'THIS_MONTH' | 'LAST_3_MONTHS' | 'THIS_YEAR' | 'ALL_TIME' | 'CUSTOM';
 
 export const useLocationAnalytics = (rangeType: DateRangeType, customStart?: Date, customEnd?: Date) => {
     const { masterOptions } = useMasterData();
+    const [activeOrgId, setActiveOrgId] = useState<string>(() => getActiveOrgIdSync());
     const [rawData, setRawData] = useState<any[]>([]);
     const [masterLocations, setMasterLocations] = useState<{label: string, color: string}[]>([]); // Store Master Location Data
     const [isLoading, setIsLoading] = useState(true);
@@ -36,10 +37,12 @@ export const useLocationAnalytics = (rangeType: DateRangeType, customStart?: Dat
     const fetchData = async () => {
         setIsLoading(true);
         try {
-            // Fetch Content Usage
+            const currentOrgId = getActiveOrgIdSync();
+            // Fetch Content Usage (Org-Scoped)
             const { data, error } = await supabase
                 .from('contents')
                 .select('id, title, shoot_date, shoot_location, status, content_formats')
+                .eq('org_id', currentOrgId)
                 .not('shoot_location', 'is', null)
                 .not('shoot_date', 'is', null)
                 .order('shoot_date', { ascending: false });
@@ -53,6 +56,17 @@ export const useLocationAnalytics = (rangeType: DateRangeType, customStart?: Dat
             setIsLoading(false);
         }
     };
+
+    useEffect(() => {
+        const handleWorkspaceSwitch = (e: Event) => {
+            const customEvent = e as CustomEvent<{ orgId?: string }>;
+            const nextOrgId = customEvent.detail?.orgId || getActiveOrgIdSync();
+            setActiveOrgId(nextOrgId);
+            setRawData([]);
+        };
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
+    }, []);
 
     useEffect(() => {
         const locs = masterOptions
@@ -71,14 +85,14 @@ export const useLocationAnalytics = (rangeType: DateRangeType, customStart?: Dat
                 fetchData();
             }, 600);
         };
-        const channel = supabase.channel('realtime-location-v7-unified')
+        const channel = supabase.channel(getOrgChannelName('realtime-location-v7-unified', activeOrgId))
             .on('postgres_changes', { event: '*', schema: 'public', table: 'contents' }, debouncedFetch)
             .subscribe();
         return () => {
             if (refreshTimer) clearTimeout(refreshTimer);
             supabase.removeChannel(channel);
         };
-    }, []);
+    }, [activeOrgId]);
 
     const locationStats = useMemo(() => {
         const stats: Record<string, LocationStat> = {};

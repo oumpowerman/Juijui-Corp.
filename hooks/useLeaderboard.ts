@@ -5,6 +5,7 @@ import startOfWeek from 'date-fns/startOfWeek';
 import endOfWeek from 'date-fns/endOfWeek';
 import startOfMonth from 'date-fns/startOfMonth';
 import endOfMonth from 'date-fns/endOfMonth';
+import { getActiveOrgIdSync, getOrgChannelName } from '../lib/tenantStorage';
 
 export type TimeRange = 'WEEKLY' | 'MONTHLY' | 'ALL_TIME';
 
@@ -23,11 +24,25 @@ export interface LeaderboardEntry {
 }
 
 export const useLeaderboard = (users: User[], currentUser: User) => {
+    const [activeOrgId, setActiveOrgId] = useState<string>(() => getActiveOrgIdSync());
     const [timeRange, setTimeRangeState] = useState<TimeRange>('WEEKLY');
     const [rankings, setRankings] = useState<LeaderboardEntry[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const cacheRef = useRef<Partial<Record<TimeRange, LeaderboardEntry[]>>>({});
     const hasLoadedOnceRef = useRef(false);
+
+    useEffect(() => {
+        const handleWorkspaceSwitch = (e: Event) => {
+            const customEvent = e as CustomEvent<{ orgId?: string }>;
+            const nextOrgId = customEvent.detail?.orgId || getActiveOrgIdSync();
+            cacheRef.current = {};
+            hasLoadedOnceRef.current = false;
+            setRankings([]);
+            setActiveOrgId(nextOrgId);
+        };
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
+    }, []);
 
     const computeAllTimeEntries = useCallback((userList: User[]): LeaderboardEntry[] => {
         const allTimeSorted = [...userList].filter(u => u.isActive).sort((a, b) => b.xp - a.xp);
@@ -81,7 +96,11 @@ export const useLeaderboard = (users: User[], currentUser: User) => {
                 return;
             }
 
-            let query = supabase.from('game_logs').select('user_id, action_type, xp_change, created_at');
+            const currentOrgId = activeOrgId || getActiveOrgIdSync();
+            let query = supabase
+                .from('game_logs')
+                .select('user_id, action_type, xp_change, created_at')
+                .eq('org_id', currentOrgId);
 
             // Date Filtering
             const now = new Date();
@@ -210,33 +229,39 @@ export const useLeaderboard = (users: User[], currentUser: User) => {
         } finally {
             setIsLoading(false);
         }
-    }, [users, timeRange, computeAllTimeEntries]);
+    }, [users, timeRange, activeOrgId, computeAllTimeEntries]);
 
     // Initial fetch and re-fetch when timeRange changes
     useEffect(() => {
         fetchStats(hasLoadedOnceRef.current);
-    }, [timeRange, users, fetchStats]);
+    }, [timeRange, users, activeOrgId, fetchStats]);
 
-    // Dedicated Real-time subscription for game_logs
+    // Dedicated Org-Scoped Real-time subscription for game_logs with 1.5s debounce
     useEffect(() => {
+        let debounceTimer: ReturnType<typeof setTimeout> | null = null;
         const channel = supabase
-            .channel('leaderboard-logs')
+            .channel(getOrgChannelName('leaderboard-logs', activeOrgId))
             .on(
                 'postgres_changes',
                 { event: 'INSERT', schema: 'public', table: 'game_logs' },
                 () => {
                     // Only re-fetch if we are in a time-ranged view
                     if (timeRange !== 'ALL_TIME') {
-                        fetchStats(true); // Background update
+                        if (debounceTimer) clearTimeout(debounceTimer);
+                        debounceTimer = setTimeout(() => {
+                            debounceTimer = null;
+                            fetchStats(true); // Background update
+                        }, 1500);
                     }
                 }
             )
             .subscribe();
 
         return () => {
+            if (debounceTimer) clearTimeout(debounceTimer);
             supabase.removeChannel(channel);
         };
-    }, [timeRange, fetchStats]); 
+    }, [timeRange, activeOrgId, fetchStats]); 
 
     // Find current user stats
     const myStats = useMemo(() => rankings.find(r => r.user.id === currentUser.id), [rankings, currentUser]);

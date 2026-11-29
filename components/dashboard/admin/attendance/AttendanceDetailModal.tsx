@@ -8,6 +8,7 @@ import { parseAttendanceMetadata, checkIsLate } from '../../../../lib/attendance
 import { format } from 'date-fns';
 import AttendanceUserRow from './AttendanceUserRow';
 import { useMasterData } from '../../../../hooks/useMasterData';
+import { getActiveOrgIdSync, getOrgChannelName } from '../../../../lib/tenantStorage';
 
 interface AttendanceDetailModalProps {
     isOpen: boolean;
@@ -45,16 +46,18 @@ const AttendanceDetailModal: React.FC<AttendanceDetailModalProps> = ({
     // Fetch live logs and settings when modal is opened
     useEffect(() => {
         if (!isOpen) return;
+        const currentOrgId = getActiveOrgIdSync();
 
         const fetchTodayLogs = async () => {
             setIsLoadingDetail(true);
             try {
                 const todayStr = format(new Date(), 'yyyy-MM-dd');
                 
-                // 1. Fetch live logs for today
+                // 1. Fetch live logs for today (Org-Scoped)
                 const { data: logsData, error: logsError } = await supabase
                     .from('attendance_logs')
                     .select('*')
+                    .eq('org_id', currentOrgId)
                     .eq('date', todayStr);
                 
                 if (logsError) throw logsError;
@@ -70,8 +73,8 @@ const AttendanceDetailModal: React.FC<AttendanceDetailModalProps> = ({
 
         fetchTodayLogs();
 
-        // Recalculate or synchronize on realtime events
-        const channel = supabase.channel('today_attendance_modal_sync')
+        // Recalculate or synchronize on org-scoped realtime events
+        const channel = supabase.channel(getOrgChannelName('today_attendance_modal_sync', currentOrgId))
             .on('postgres_changes', {
                 event: '*',
                 schema: 'public',

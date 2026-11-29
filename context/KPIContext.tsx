@@ -8,6 +8,7 @@ import { startOfMonth, endOfMonth, format } from 'date-fns';
 import { checkIsLate } from '../lib/attendanceUtils';
 import { useMasterData } from '../hooks/useMasterData';
 import { useUserSession } from './UserSessionContext';
+import { getActiveOrgIdSync } from '../lib/tenantStorage';
 
 const DEFAULT_CONFIG: KPIConfig = {
     id: 'default', roleTarget: 'ALL', 
@@ -51,6 +52,7 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const { showToast } = useToast();
     const queryClient = useQueryClient();
 
+    const [activeOrgId, setActiveOrgId] = useState<string>(() => getActiveOrgIdSync());
     const [kpiRecords, setKpiRecords] = useState<KPIRecord[]>([]);
     const [goals, setGoals] = useState<IndividualGoal[]>([]);
     const [idpItems, setIdpItems] = useState<IDPItem[]>([]); 
@@ -59,55 +61,94 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const [criteria, setCriteria] = useState<MasterOption[]>([]);
     const [config, setConfig] = useState<KPIConfig>(DEFAULT_CONFIG);
 
-    // 1. Query Config
+    // Listen to workspace switches to isolate KPI state per organization
+    useEffect(() => {
+        const handleWorkspaceSwitch = (e: Event) => {
+            const customEvent = e as CustomEvent<{ orgId?: string }>;
+            const nextOrgId = customEvent.detail?.orgId || getActiveOrgIdSync();
+            setActiveOrgId(nextOrgId);
+            setKpiRecords([]);
+            setGoals([]);
+            setIdpItems([]);
+            setPeerReviews([]);
+            setConfig(DEFAULT_CONFIG);
+        };
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
+    }, []);
+
+    // 1. Query Config (Org-Scoped)
     const { data: qConfig, isLoading: isConfigLoading } = useQuery({
-        queryKey: ['kpi_configs'],
+        queryKey: ['kpi_configs', activeOrgId],
         queryFn: async () => {
-            const { data, error } = await supabase.from('kpi_configs').select('*').eq('is_active', true).single();
+            const currentOrgId = activeOrgId || getActiveOrgIdSync();
+            const { data, error } = await supabase
+                .from('kpi_configs')
+                .select('*')
+                .eq('org_id', currentOrgId)
+                .eq('is_active', true)
+                .maybeSingle();
             if (error) throw error;
             return data;
         },
         staleTime: 1000 * 60 * 10,
     });
 
-    // 2. Query Records
+    // 2. Query Records (Org-Scoped)
     const { data: qRecords, isLoading: isRecordsLoading } = useQuery({
-        queryKey: ['kpi_records'],
+        queryKey: ['kpi_records', activeOrgId],
         queryFn: async () => {
-            const { data, error } = await supabase.from('kpi_records').select('*');
+            const currentOrgId = activeOrgId || getActiveOrgIdSync();
+            const { data, error } = await supabase
+                .from('kpi_records')
+                .select('*')
+                .eq('org_id', currentOrgId);
             if (error) throw error;
             return data || [];
         },
         staleTime: 1000 * 60 * 5,
     });
 
-    // 3. Query Goals
+    // 3. Query Goals (Org-Scoped)
     const { data: qGoals, isLoading: isGoalsLoading } = useQuery({
-        queryKey: ['individual_goals'],
+        queryKey: ['individual_goals', activeOrgId],
         queryFn: async () => {
-            const { data, error } = await supabase.from('individual_goals').select('*');
+            const currentOrgId = activeOrgId || getActiveOrgIdSync();
+            const { data, error } = await supabase
+                .from('individual_goals')
+                .select('*')
+                .eq('org_id', currentOrgId);
             if (error) throw error;
             return data || [];
         },
         staleTime: 1000 * 60 * 5,
     });
 
-    // 4. Query IDP
+    // 4. Query IDP (Org-Scoped)
     const { data: qIdp, isLoading: isIdpLoading } = useQuery({
-        queryKey: ['idp_items'],
+        queryKey: ['idp_items', activeOrgId],
         queryFn: async () => {
-            const { data, error } = await supabase.from('idp_items').select('*').order('created_at', { ascending: true });
+            const currentOrgId = activeOrgId || getActiveOrgIdSync();
+            const { data, error } = await supabase
+                .from('idp_items')
+                .select('*')
+                .eq('org_id', currentOrgId)
+                .order('created_at', { ascending: true });
             if (error) throw error;
             return data || [];
         },
         staleTime: 1000 * 60 * 5,
     });
 
-    // 5. Query Peer Reviews
+    // 5. Query Peer Reviews (Org-Scoped)
     const { data: qReviews, isLoading: isReviewsLoading } = useQuery({
-        queryKey: ['kpi_peer_reviews'],
+        queryKey: ['kpi_peer_reviews', activeOrgId],
         queryFn: async () => {
-            const { data, error } = await supabase.from('kpi_peer_reviews').select('*, from_user:profiles!kpi_peer_reviews_from_user_id_fkey(full_name, avatar_url)');
+            const currentOrgId = activeOrgId || getActiveOrgIdSync();
+            const { data, error } = await supabase
+                .from('kpi_peer_reviews')
+                .select('*, from_user:profiles!kpi_peer_reviews_from_user_id_fkey(full_name, avatar_url)')
+                .eq('org_id', currentOrgId);
             if (error) throw error;
             return data || [];
         },
@@ -128,6 +169,8 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 penaltyMissedDuty: qConfig.penalty_missed_duty_per_time,
                 isActive: qConfig.is_active
             });
+        } else {
+            setConfig(DEFAULT_CONFIG);
         }
     }, [qConfig]);
 
@@ -149,7 +192,7 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 status: r.status,
                 totalScore: r.total_score,
                 maxScore: r.max_score,
-                updatedAt: new Date(r.updated_at),
+                updatedAt: new Date(r.updated_at || r.created_at || Date.now()),
                 statsSnapshot: r.stats_snapshot,
                 finalScoreBreakdown: r.final_score_breakdown
             })));
@@ -228,6 +271,7 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const fetchUserStats = useCallback(async (userId: string, date: Date): Promise<KPIStats> => {
         const start = format(startOfMonth(date), 'yyyy-MM-dd');
         const end = format(endOfMonth(date), 'yyyy-MM-dd');
+        const currentOrgId = activeOrgId || getActiveOrgIdSync();
         
         // Get Start Time from Master Data
         const startOption = masterOptions.find(o => o.type === 'WORK_CONFIG' && o.key === 'START_TIME');
@@ -236,6 +280,7 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // 1. Attendance
         const { data: attLogs } = await supabase.from('attendance_logs')
             .select('*')
+            .eq('org_id', currentOrgId)
             .eq('user_id', userId)
             .gte('date', start).lte('date', end);
         
@@ -256,6 +301,7 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // 2. Duties
         const { data: duties } = await supabase.from('duties')
             .select('*')
+            .eq('org_id', currentOrgId)
             .eq('assignee_id', userId)
             .gte('date', start).lte('date', end);
 
@@ -267,6 +313,7 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // 3. Tasks (from game_logs for accuracy)
         const { data: gameLogs } = await supabase.from('game_logs')
             .select('action_type')
+            .eq('org_id', currentOrgId)
             .eq('user_id', userId)
             .gte('created_at', start).lte('created_at', end + 'T23:59:59');
         
@@ -281,11 +328,12 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             dutyAssigned: assigned,
             dutyMissed: missed
         };
-    }, [masterOptions]);
+    }, [masterOptions, activeOrgId]);
 
     const fetchDisciplineAuditLogs = useCallback(async (userId: string, date: Date): Promise<DisciplineAuditLog[]> => {
         const start = format(startOfMonth(date), 'yyyy-MM-dd');
         const end = format(endOfMonth(date), 'yyyy-MM-dd');
+        const currentOrgId = activeOrgId || getActiveOrgIdSync();
         const logs: DisciplineAuditLog[] = [];
 
         // Get Start Time from Master Data
@@ -295,6 +343,7 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // 1. Attendance Logs
         const { data: attData } = await supabase.from('attendance_logs')
             .select('*')
+            .eq('org_id', currentOrgId)
             .eq('user_id', userId)
             .gte('date', start).lte('date', end);
         
@@ -333,6 +382,7 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // 2. Task Overdue (from game_logs)
         const { data: taskLogs } = await supabase.from('game_logs')
             .select('*')
+            .eq('org_id', currentOrgId)
             .eq('user_id', userId)
             .eq('action_type', 'TASK_LATE')
             .gte('created_at', start).lte('created_at', end + 'T23:59:59');
@@ -351,6 +401,7 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // 3. Missed Duties
         const { data: dutyData } = await supabase.from('duties')
             .select('*')
+            .eq('org_id', currentOrgId)
             .eq('assignee_id', userId)
             .gte('date', start).lte('date', end);
         
@@ -367,7 +418,7 @@ export const KPIProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             });
 
         return logs.sort((a, b) => b.date.getTime() - a.date.getTime());
-    }, [masterOptions, config]);
+    }, [masterOptions, config, activeOrgId]);
 
     const updateConfig = async (newConfig: Partial<KPIConfig>) => {
         try {

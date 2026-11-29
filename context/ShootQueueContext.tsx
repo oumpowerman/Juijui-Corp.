@@ -3,6 +3,7 @@ import React, { createContext, useContext, useState, useCallback, useRef, useMem
 import { supabase } from '../lib/supabase';
 import { Task } from '../types';
 import { MergedQueueItem } from '../components/content-stock/stock/queue/types';
+import { getActiveOrgIdSync } from '../lib/tenantStorage';
 
 interface ShootQueueContextType {
     queueItems: MergedQueueItem[];
@@ -38,10 +39,13 @@ export const ShootQueueProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }, []);
 
     const fetchQueueData = useCallback(async (includeScripts: boolean) => {
-        // 1. Fetch Contents in Queue
+        const currentOrgId = getActiveOrgIdSync();
+
+        // 1. Fetch Contents in Queue (Org-Scoped)
         const { data: contents, error: contentError } = await supabase
             .from('contents')
             .select('*')
+            .eq('org_id', currentOrgId)
             .eq('is_in_shoot_queue', true)
             .order('sort_order', { ascending: true });
 
@@ -74,11 +78,12 @@ export const ShootQueueProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             } as any
         }));
 
-        // 2. Fetch Scripts in Queue if enabled
+        // 2. Fetch Scripts in Queue if enabled (Org-Scoped)
         if (includeScripts) {
             const { data: scripts, error: scriptError } = await supabase
                 .from('scripts')
                 .select('id, title, status, is_soft_finished, shoot_location, shoot_time_start, shoot_time_end, shoot_notes, channel_id, content_id, sort_order, contents(title)')
+                .eq('org_id', currentOrgId)
                 .eq('is_in_shoot_queue', true)
                 .order('sort_order', { ascending: true });
 
@@ -152,15 +157,18 @@ export const ShootQueueProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                 }
 
                 try {
-                    // Quick check: total count of items in queue
+                    const currentOrgId = getActiveOrgIdSync();
+                    // Quick check: total count of items in queue for current organization
                     const { count: contentCount } = await supabase
                         .from('contents')
                         .select('id', { count: 'exact', head: true })
+                        .eq('org_id', currentOrgId)
                         .eq('is_in_shoot_queue', true);
 
                     const { count: scriptCount } = await supabase
                         .from('scripts')
                         .select('id', { count: 'exact', head: true })
+                        .eq('org_id', currentOrgId)
                         .eq('is_in_shoot_queue', true);
 
                     const totalCurrent = (contentCount || 0) + (scriptCount || 0);
@@ -211,12 +219,14 @@ export const ShootQueueProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
         const contentIds = itemsToRemove.filter(i => i.type === 'CONTENT').map(i => i.id);
         const scriptIds = itemsToRemove.filter(i => i.type === 'SCRIPT').map(i => i.id);
+        const currentOrgId = getActiveOrgIdSync();
 
         try {
             if (contentIds.length > 0) {
                 const { error: contentErr } = await supabase
                     .from('contents')
                     .update({ is_in_shoot_queue: false })
+                    .eq('org_id', currentOrgId)
                     .in('id', contentIds);
                 if (contentErr) throw contentErr;
             }
@@ -224,6 +234,7 @@ export const ShootQueueProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                 const { error: scriptErr } = await supabase
                     .from('scripts')
                     .update({ is_in_shoot_queue: false })
+                    .eq('org_id', currentOrgId)
                     .in('id', scriptIds);
                 if (scriptErr) throw scriptErr;
             }
@@ -238,10 +249,12 @@ export const ShootQueueProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     // Highly efficient single-item fetching & injection
     const injectSingleItem = useCallback(async (id: string, type: 'CONTENT' | 'SCRIPT') => {
         try {
+            const currentOrgId = getActiveOrgIdSync();
             if (type === 'CONTENT') {
                 const { data, error } = await supabase
                     .from('contents')
                     .select('*')
+                    .eq('org_id', currentOrgId)
                     .eq('id', id)
                     .single();
 
@@ -289,6 +302,7 @@ export const ShootQueueProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                 const { data, error } = await supabase
                     .from('scripts')
                     .select('id, title, status, is_soft_finished, shoot_location, shoot_time_start, shoot_time_end, shoot_notes, channel_id, content_id, sort_order, is_in_shoot_queue')
+                    .eq('org_id', currentOrgId)
                     .eq('id', id)
                     .single();
 
@@ -350,12 +364,18 @@ export const ShootQueueProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }, [removeItemLocally, checkAndRefreshIfNeeded]);
 
     useEffect(() => {
+        const handleWorkspaceSwitch = () => {
+            setQueueItems([]);
+            refreshQueue(true);
+        };
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
         return () => {
+            window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
             if (debounceTimeoutRef.current) {
                 clearTimeout(debounceTimeoutRef.current);
             }
         };
-    }, []);
+    }, [setQueueItems, refreshQueue]);
 
     const value = useMemo(() => ({
         queueItems,

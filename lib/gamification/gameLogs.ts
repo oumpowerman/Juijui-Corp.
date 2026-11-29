@@ -1,12 +1,7 @@
 import { supabase } from '../supabase';
-import { GameActionType, GameConfig } from '../../types';
-import { evaluateAction } from '../gameLogic';
-
-/**
- * 📜 useGameLogs (The Historian)
- * หน้าที่: จัดการเรื่องประวัติการทำรายการ (History)
- */
+import { GameActionType } from '../../types';
 import { toValidUuid } from '../../utils/gamificationUtils';
+import { getActiveOrgIdSync } from '../tenantStorage';
 
 /**
  * 📜 useGameLogs (The Historian)
@@ -17,9 +12,12 @@ export const logGameAction = async (
     action: GameActionType,
     result: any,
     context: any = {},
-    bonusCoins: number = 0
+    bonusCoins: number = 0,
+    explicitOrgId?: string | null
 ) => {
     try {
+        const activeOrgId = explicitOrgId || context?.orgId || getActiveOrgIdSync();
+
         // 1. 📝 Log: บันทึกประวัติการทำรายการ (สำคัญมาก! ตัวนี้จะไปกระตุ้น Toast ให้เด้ง)
         // แสดงคำอธิบายที่สวยงามเป็นธรรมชาติ ไม่โชว์รหัสเทคนิคหรือวงเล็บเหลี่ยมดิบๆ ที่รบกวนสายตา
         let baseMsg = context.description || result.message;
@@ -44,6 +42,7 @@ export const logGameAction = async (
             : baseMsg;
 
         const { error: logError } = await supabase.from('game_logs').insert({
+            org_id: activeOrgId,
             user_id: userId,
             action_type: action,
             xp_change: result.xp,
@@ -93,6 +92,7 @@ export const logGameAction = async (
                 : description;
 
             await supabase.from('notifications').insert({
+                org_id: activeOrgId,
                 user_id: userId,
                 type: isPenalty ? 'GAME_PENALTY' : 'GAME_REWARD',
                 title: title,
@@ -105,6 +105,7 @@ export const logGameAction = async (
         // 3. 🎉 Explicit Level Up Event: ถ้าเลเวลอัป ให้สร้าง Log แยกอีกบรรทัดเพื่อความอลังการ
         if (result.isLevelUp) {
             await supabase.from('game_logs').insert({
+                org_id: activeOrgId,
                 user_id: userId,
                 action_type: 'LEVEL_UP',
                 xp_change: 0,
@@ -117,3 +118,4 @@ export const logGameAction = async (
         console.error("Game Log Error:", err);
     }
 };
+

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../../../../lib/supabase';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { AttendanceLog } from '../../../../types/attendance';
+import { getActiveOrgIdSync, getOrgChannelName } from '../../../../lib/tenantStorage';
 
 interface UseAttendanceDashboardDataParams {
     currentMonth: Date;
@@ -16,17 +17,32 @@ export const useAttendanceDashboardData = ({
     customStartDate,
     customEndDate
 }: UseAttendanceDashboardDataParams) => {
+    const [activeOrgId, setActiveOrgId] = useState<string>(() => getActiveOrgIdSync());
     const [logs, setLogs] = useState<AttendanceLog[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [snapshots, setSnapshots] = useState<any[]>([]);
 
-    // Fetch HP Snapshots & Realtime Subscription
     useEffect(() => {
+        const handleWorkspaceSwitch = (e: Event) => {
+            const customEvent = e as CustomEvent<{ orgId?: string }>;
+            const nextOrgId = customEvent.detail?.orgId || getActiveOrgIdSync();
+            setActiveOrgId(nextOrgId);
+            setLogs([]);
+            setSnapshots([]);
+        };
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
+    }, []);
+
+    // Fetch HP Snapshots & Realtime Subscription (Org-Scoped)
+    useEffect(() => {
+        const currentOrgId = activeOrgId || getActiveOrgIdSync();
         const fetchSnapshots = async () => {
             try {
                 const { data, error } = await supabase
                     .from('hp_snapshots')
-                    .select('*');
+                    .select('*')
+                    .eq('org_id', currentOrgId);
                 if (error) {
                     console.warn("hp_snapshots might not exist yet:", error);
                 } else if (data) {
@@ -38,7 +54,7 @@ export const useAttendanceDashboardData = ({
         };
         fetchSnapshots();
 
-        const hpChannel = supabase.channel('hp-snapshots-dashboard')
+        const hpChannel = supabase.channel(getOrgChannelName('hp-snapshots-dashboard', activeOrgId))
             .on('postgres_changes', {
                 event: '*',
                 schema: 'public',
@@ -51,10 +67,11 @@ export const useAttendanceDashboardData = ({
         return () => {
             supabase.removeChannel(hpChannel);
         };
-    }, []);
+    }, [activeOrgId]);
 
-    // Fetch Attendance Logs for the selected month or range & Realtime Subscription
+    // Fetch Attendance Logs for the selected month or range & Realtime Subscription (Org-Scoped)
     useEffect(() => {
+        const currentOrgId = activeOrgId || getActiveOrgIdSync();
         const start = format(dateFilterMode === 'MONTH' ? startOfMonth(currentMonth) : customStartDate, 'yyyy-MM-dd');
         const end = format(dateFilterMode === 'MONTH' ? endOfMonth(currentMonth) : customEndDate, 'yyyy-MM-dd');
 
@@ -64,6 +81,7 @@ export const useAttendanceDashboardData = ({
                 const { data, error } = await supabase
                     .from('attendance_logs')
                     .select('*')
+                    .eq('org_id', currentOrgId)
                     .gte('date', start)
                     .lte('date', end);
 
@@ -98,7 +116,7 @@ export const useAttendanceDashboardData = ({
 
         fetchMonthLogs();
 
-        const logsChannel = supabase.channel('admin-dashboard-logs')
+        const logsChannel = supabase.channel(getOrgChannelName('admin-dashboard-logs', activeOrgId))
             .on('postgres_changes', { 
                 event: '*', 
                 schema: 'public', 
@@ -110,7 +128,7 @@ export const useAttendanceDashboardData = ({
         return () => {
             supabase.removeChannel(logsChannel);
         };
-    }, [currentMonth, dateFilterMode, customStartDate, customEndDate]);
+    }, [currentMonth, dateFilterMode, customStartDate, customEndDate, activeOrgId]);
 
     return {
         logs,

@@ -3,6 +3,7 @@ import { WorkboxItem } from '../types/features';
 import { User } from '../types/core';
 import { supabase } from '../lib/supabase';
 import { useToast } from './ToastContext';
+import { getActiveOrgIdSync, getOrgChannelName } from '../lib/tenantStorage';
 
 interface WorkboxContextType {
     items: WorkboxItem[];
@@ -24,6 +25,7 @@ interface WorkboxContextType {
 const WorkboxContext = createContext<WorkboxContextType | undefined>(undefined);
 
 export const WorkboxProvider: React.FC<{ children: React.ReactNode; currentUser: User | null }> = ({ children, currentUser }) => {
+    const [activeOrgId, setActiveOrgId] = useState<string>(() => getActiveOrgIdSync());
     const [items, setItems] = useState<WorkboxItem[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isDragging, setIsDragging] = useState(false);
@@ -41,6 +43,17 @@ export const WorkboxProvider: React.FC<{ children: React.ReactNode; currentUser:
     const reorderTimeoutRef = useRef<NodeJS.Timeout | null>(null);
     const { showToast } = useToast();
 
+    useEffect(() => {
+        const handleWorkspaceSwitch = (e: Event) => {
+            const customEvent = e as CustomEvent<{ orgId?: string }>;
+            const nextOrgId = customEvent.detail?.orgId || getActiveOrgIdSync();
+            setActiveOrgId(nextOrgId);
+            setItems([]);
+        };
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
+    }, []);
+
     const fetchWorkbox = useCallback(async () => {
         if (!currentUser?.id) {
             setItems([]);
@@ -48,11 +61,13 @@ export const WorkboxProvider: React.FC<{ children: React.ReactNode; currentUser:
             return;
         }
         
+        const currentOrgId = activeOrgId || getActiveOrgIdSync();
         setIsLoading(true);
         try {
             const { data, error } = await supabase
                 .from('workbox_items')
                 .select('*')
+                .eq('org_id', currentOrgId)
                 .eq('user_id', currentUser.id)
                 .order('order_index', { ascending: true });
 
@@ -68,7 +83,7 @@ export const WorkboxProvider: React.FC<{ children: React.ReactNode; currentUser:
         } finally {
             setIsLoading(false);
         }
-    }, [currentUser?.id, showToast]);
+    }, [currentUser?.id, activeOrgId, showToast]);
 
     useEffect(() => {
         fetchWorkbox();
@@ -76,7 +91,7 @@ export const WorkboxProvider: React.FC<{ children: React.ReactNode; currentUser:
         if (!currentUser?.id) return;
 
         const channel = supabase
-            .channel(`workbox_global_${currentUser.id}`)
+            .channel(getOrgChannelName(`workbox_${currentUser.id}`, activeOrgId))
             .on(
                 'postgres_changes',
                 {
@@ -110,7 +125,7 @@ export const WorkboxProvider: React.FC<{ children: React.ReactNode; currentUser:
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [currentUser?.id, fetchWorkbox]);
+    }, [currentUser?.id, activeOrgId, fetchWorkbox]);
 
     const addItem = async (item: Partial<WorkboxItem>) => {
         if (!currentUser?.id) return;
@@ -212,10 +227,12 @@ export const WorkboxProvider: React.FC<{ children: React.ReactNode; currentUser:
 
     const clearCompleted = async () => {
         if (!currentUser?.id) return;
+        const currentOrgId = activeOrgId || getActiveOrgIdSync();
         try {
             const { error } = await supabase
                 .from('workbox_items')
                 .delete()
+                .eq('org_id', currentOrgId)
                 .eq('user_id', currentUser.id)
                 .eq('is_completed', true);
             if (error) throw error;

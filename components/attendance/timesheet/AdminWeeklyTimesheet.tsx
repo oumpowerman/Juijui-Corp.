@@ -21,6 +21,7 @@ import { useCompanies } from '../../../hooks/useCompanies';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, X } from 'lucide-react';
 import { BRAND_CONFIG } from '../../../config/brand';
+import { getActiveOrgIdSync, getOrgChannelName } from '../../../lib/tenantStorage';
 
 // --- Main Dashboard ---
 const AdminWeeklyTimesheet: React.FC<{ 
@@ -124,23 +125,40 @@ const AdminWeeklyTimesheet: React.FC<{
         return eachDayOfInterval({ start, end });
     }, [currentDate, viewMode]);
 
-    // Fetch Data
+    const [activeOrgId, setActiveOrgId] = useState<string>(() => getActiveOrgIdSync());
+
     useEffect(() => {
+        const handleWorkspaceSwitch = (e: Event) => {
+            const customEvent = e as CustomEvent<{ orgId?: string }>;
+            const nextOrgId = customEvent.detail?.orgId || getActiveOrgIdSync();
+            setActiveOrgId(nextOrgId);
+            setLogs([]);
+            setLeaveRequests([]);
+            setOtRequests([]);
+        };
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
+    }, []);
+
+    // Fetch Data (Org-Scoped) & Single Consolidated Realtime Channel
+    useEffect(() => {
+        const currentOrgId = activeOrgId || getActiveOrgIdSync();
         const startStr = format(dateRange[0], 'yyyy-MM-dd');
         const endStr = format(dateRange[dateRange.length - 1], 'yyyy-MM-dd');
 
         const fetchData = async () => {
             setIsLoading(true);
             try {
-                // 1. Fetch Logs
+                // 1. Fetch Logs (Org-Scoped)
                 const { data: logData, error: logError } = await supabase
                     .from('attendance_logs')
                     .select('*')
+                    .eq('org_id', currentOrgId)
                     .gte('date', startStr)
                     .lte('date', endStr);
 
                 if (logError) throw logError;
-                setLogs(logData.map((l: any) => ({
+                setLogs((logData || []).map((l: any) => ({
                     id: l.id, userId: l.user_id, date: l.date,
                     checkInTime: l.check_in_time ? new Date(l.check_in_time) : null,
                     checkOutTime: l.check_out_time ? new Date(l.check_out_time) : null,
@@ -148,19 +166,21 @@ const AdminWeeklyTimesheet: React.FC<{
                     locationName: l.location_name, checkOutLocationName: l.check_out_location_name
                 })));
 
-                // 2. Fetch Leave Requests (to handle pending/approved without logs)
+                // 2. Fetch Leave Requests (Org-Scoped)
                 const { data: leaveData, error: leaveError } = await supabase
                     .from('leave_requests')
                     .select('*')
+                    .eq('org_id', currentOrgId)
                     .or(`and(start_date.lte.${endStr},end_date.gte.${startStr})`);
                 
                 if (leaveError) throw leaveError;
                 setLeaveRequests(leaveData || []);
 
-                // 3. Fetch OT Requests
+                // 3. Fetch OT Requests (Org-Scoped)
                 const { data: otData, error: otError } = await supabase
                     .from('ot_requests')
                     .select('*')
+                    .eq('org_id', currentOrgId)
                     .gte('date', startStr)
                     .lte('date', endStr);
                 
@@ -176,25 +196,19 @@ const AdminWeeklyTimesheet: React.FC<{
 
         fetchData();
 
-        // Real-time Subscriptions
-        const logsChannel = supabase.channel('admin-timesheet-logs')
+        // Single Consolidated Org-Scoped Realtime Channel
+        const timesheetChannel = supabase.channel(getOrgChannelName('admin-timesheet-consolidated', activeOrgId))
             .on('postgres_changes', { 
                 event: '*', 
                 schema: 'public', 
                 table: 'attendance_logs',
                 filter: `date=gte.${startStr}&date=lte.${endStr}`
             }, () => fetchData())
-            .subscribe();
-
-        const leavesChannel = supabase.channel('admin-timesheet-leaves')
             .on('postgres_changes', { 
                 event: '*', 
                 schema: 'public', 
                 table: 'leave_requests'
             }, () => fetchData())
-            .subscribe();
-
-        const otChannel = supabase.channel('admin-timesheet-ot')
             .on('postgres_changes', { 
                 event: '*', 
                 schema: 'public', 
@@ -204,11 +218,9 @@ const AdminWeeklyTimesheet: React.FC<{
             .subscribe();
 
         return () => {
-            supabase.removeChannel(logsChannel);
-            supabase.removeChannel(leavesChannel);
-            supabase.removeChannel(otChannel);
+            supabase.removeChannel(timesheetChannel);
         };
-    }, [dateRange]);
+    }, [dateRange, activeOrgId]);
 
     // Department Grouping Logic
     const departments = useMemo(() => {

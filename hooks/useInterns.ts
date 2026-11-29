@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import { InternCandidate, InternStatus } from '../types';
 import { useToast } from '../context/ToastContext';
 import { startOfMonth, endOfMonth, addMonths, subMonths } from 'date-fns';
+import { getActiveOrgIdSync, getOrgChannelName } from '../lib/tenantStorage';
 
 export interface InternFilterState {
     searchQuery: string;
@@ -24,6 +25,7 @@ export interface InternStats {
 }
 
 export const useInterns = (enabled: boolean = true) => {
+    const [activeOrgId, setActiveOrgId] = useState<string>(() => getActiveOrgIdSync());
     const [rawInterns, setRawInterns] = useState<InternCandidate[]>([]);
     const [loading, setLoading] = useState(enabled);
     const [hasMore, setHasMore] = useState(true);
@@ -42,6 +44,18 @@ export const useInterns = (enabled: boolean = true) => {
     });
     
     const { showToast } = useToast();
+
+    useEffect(() => {
+        const handleWorkspaceSwitch = (e: Event) => {
+            const customEvent = e as CustomEvent<{ orgId?: string }>;
+            const nextOrgId = customEvent.detail?.orgId || getActiveOrgIdSync();
+            setActiveOrgId(nextOrgId);
+            setRawInterns([]);
+            setHasMore(true);
+        };
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
+    }, []);
 
     const mapDBToIntern = useCallback((data: any): InternCandidate => ({
         id: data.id,
@@ -138,8 +152,12 @@ export const useInterns = (enabled: boolean = true) => {
         
         try {
             setLoading(true);
+            const currentOrgId = activeOrgId || getActiveOrgIdSync();
             
-            let query = supabase.from('intern_candidates').select('*');
+            let query = supabase
+                .from('intern_candidates')
+                .select('*')
+                .eq('org_id', currentOrgId);
 
             // Hybrid Logic: If initial, fetch -2 months to +1 month
             if (isInitial) {
@@ -174,8 +192,6 @@ export const useInterns = (enabled: boolean = true) => {
                     return [...prev, ...newItems];
                 });
                 
-                // If we got data, there might be more. If we got 0, we reached the end.
-                // In a more advanced version, we could do a count query for items < earliestApp
                 setHasMore(data.length > 0);
             }
         } catch (err: any) {
@@ -184,20 +200,20 @@ export const useInterns = (enabled: boolean = true) => {
         } finally {
             setLoading(false);
         }
-    }, [mapDBToIntern, showToast, enabled, rawInterns]);
+    }, [mapDBToIntern, showToast, enabled, rawInterns, activeOrgId]);
 
     // Initial Load
     useEffect(() => {
         if (enabled && rawInterns.length === 0) {
             fetchInterns(true);
         }
-    }, [enabled, fetchInterns, rawInterns.length]);
+    }, [enabled, fetchInterns, rawInterns.length, activeOrgId]);
 
-    // Real-time Sync
+    // Real-time Sync (Org-Scoped)
     useEffect(() => {
         if (!enabled) return;
 
-        const channel = supabase.channel('intern-candidates-hybrid')
+        const channel = supabase.channel(getOrgChannelName('intern-candidates-hybrid', activeOrgId))
             .on('postgres_changes', { event: '*', schema: 'public', table: 'intern_candidates' }, (payload) => {
                 if (payload.eventType === 'INSERT') {
                     const newIntern = mapDBToIntern(payload.new);
@@ -215,7 +231,7 @@ export const useInterns = (enabled: boolean = true) => {
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [enabled, mapDBToIntern, showToast]);
+    }, [enabled, activeOrgId, mapDBToIntern, showToast]);
 
     const addIntern = async (intern: Partial<InternCandidate>) => {
         try {

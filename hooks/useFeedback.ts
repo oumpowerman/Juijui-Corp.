@@ -4,8 +4,10 @@ import { supabase } from '../lib/supabase';
 import { FeedbackItem, FeedbackType, FeedbackStatus, User, FeedbackComment } from '../types';
 import { useToast } from '../context/ToastContext';
 import { insertAndDispatchNotifications, fetchOrgAdminIds } from '../utils/pushDispatcher';
+import { getActiveOrgIdSync, getOrgChannelName } from '../lib/tenantStorage';
 
 export const useFeedback = (currentUser: User) => {
+    const [activeOrgId, setActiveOrgId] = useState<string>(() => getActiveOrgIdSync());
     const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>([]);
     const [totalCount, setTotalCount] = useState(0);
     const [pendingCount, setPendingCount] = useState(0);
@@ -31,14 +33,14 @@ export const useFeedback = (currentUser: User) => {
         } = options;
 
         setIsLoading(true);
+        const currentOrgId = getActiveOrgIdSync();
         
         try {
-            // 1. Fetch Stats (Parallel for performance)
-            const [pendingRes, shoutoutRes, ideaRes, engagementRes] = await Promise.all([
-                supabase.from('feedbacks').select('*', { count: 'exact', head: true }).or('status.eq.PENDING,status.eq.REJECTED'),
-                supabase.from('feedbacks').select('*', { count: 'exact', head: true }).eq('status', 'APPROVED').eq('type', 'SHOUTOUT'),
-                supabase.from('feedbacks').select('*', { count: 'exact', head: true }).eq('status', 'APPROVED').eq('type', 'IDEA'),
-                supabase.from('feedbacks').select('id').eq('status', 'APPROVED') // We'll estimate engagement or skip for now if too heavy
+            // 1. Fetch Stats (Parallel for performance, Org-Scoped)
+            const [pendingRes, shoutoutRes, ideaRes] = await Promise.all([
+                supabase.from('feedbacks').select('*', { count: 'exact', head: true }).eq('org_id', currentOrgId).or('status.eq.PENDING,status.eq.REJECTED'),
+                supabase.from('feedbacks').select('*', { count: 'exact', head: true }).eq('org_id', currentOrgId).eq('status', 'APPROVED').eq('type', 'SHOUTOUT'),
+                supabase.from('feedbacks').select('*', { count: 'exact', head: true }).eq('org_id', currentOrgId).eq('status', 'APPROVED').eq('type', 'IDEA'),
             ]);
             
             setPendingCount(pendingRes.count || 0);
@@ -48,7 +50,7 @@ export const useFeedback = (currentUser: User) => {
                 ideas: ideaRes.count || 0
             }));
 
-            // 2. Build Base Query
+            // 2. Build Base Query (Org-Scoped)
             let query = supabase
                 .from('feedbacks')
                 .select(`
@@ -57,7 +59,8 @@ export const useFeedback = (currentUser: User) => {
                     feedback_votes (user_id),
                     feedback_comments (id),
                     feedback_reposts (user_id)
-                `, { count: 'exact' });
+                `, { count: 'exact' })
+                .eq('org_id', currentOrgId);
 
             // 3. Filters
             if (status === 'PENDING_REJECTED') {
@@ -76,10 +79,6 @@ export const useFeedback = (currentUser: User) => {
 
             // 4. Sorting
             if (sort === 'VOTES') {
-                // Since vote_count is not a native column, we'd ideally sort by it.
-                // If it's not a column, we have to sort locally or use a view/function.
-                // For now, let's sort by created_at first, then we might have to do some magic if we want server-side vote sorting.
-                // Most Enterprise setups have a cached count.
                 query = query.order('created_at', { ascending: false });
             } else if (sort === 'OLDEST') {
                 query = query.order('created_at', { ascending: true });
@@ -123,9 +122,6 @@ export const useFeedback = (currentUser: User) => {
                     };
                 });
 
-                // Extra step for Sorting by Votes if sort === 'VOTES' (since it's manual)
-                // Note: Server-side sorting by a calculated count is better via a DB View,
-                // but let's stick to this for now if we can't change DB.
                 let finalData = mapped;
                 if (sort === 'VOTES') {
                     finalData = [...mapped].sort((a, b) => b.voteCount - a.voteCount);
@@ -142,20 +138,29 @@ export const useFeedback = (currentUser: User) => {
         }
     };
 
-    // We still want realtime for the current context
-    // In an Enterprise setup, usually we use React Query for this.
-    // For now, let's provide fetchFeedbacks and let the view call it.
-    
-    // We can still listen for changes to trigger a refresh of the count or current page
     useEffect(() => {
-        const channel = supabase.channel('realtime-feedbacks-sync')
+        const handleWorkspaceSwitch = (e: Event) => {
+            const customEvent = e as CustomEvent<{ orgId?: string }>;
+            const nextOrgId = customEvent.detail?.orgId || getActiveOrgIdSync();
+            setActiveOrgId(nextOrgId);
+            setFeedbacks([]);
+            setTotalCount(0);
+            setPendingCount(0);
+            fetchFeedbacks();
+        };
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
+    }, []);
+    
+    // Listen for changes on org-scoped channel
+    useEffect(() => {
+        const channel = supabase.channel(getOrgChannelName('realtime-feedbacks-sync', activeOrgId))
             .on('postgres_changes', { event: '*', schema: 'public', table: 'feedbacks' }, () => {
-                // Silent refresh counts? 
-                // We'll let the component decide when to re-fetch based on interactions
+                // Component handles re-fetch based on active filter state
             })
             .subscribe();
         return () => { supabase.removeChannel(channel); };
-    }, []);
+    }, [activeOrgId]);
 
     const submitFeedback = async (content: string, type: FeedbackType, isAnonymous: boolean, targetUserId?: string) => {
         try {

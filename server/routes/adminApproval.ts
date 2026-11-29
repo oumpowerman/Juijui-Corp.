@@ -112,10 +112,10 @@ async function processActionServer(userId: string, action: string, context: any 
         const result = await updateGameStats(userId, action as any, context, config);
         
         if (result) {
-            await logGameAction(userId, action as any, result, context, result.bonusCoins);
+            await logGameAction(userId, action as any, result, context, result.bonusCoins, targetOrgId);
             
             if (result.isDeath) {
-                await handleDeathSequence(userId, result.deathCount, result);
+                await handleDeathSequence(userId, result.deathCount, result, targetOrgId);
             }
         }
         return result;

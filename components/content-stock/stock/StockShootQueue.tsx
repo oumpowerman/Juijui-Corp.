@@ -19,6 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useToast } from '../../../context/ToastContext';
 import { useGlobalDialog } from '../../../context/GlobalDialogContext';
 import { useShootQueueContext } from '../../../context/ShootQueueContext';
+import { getActiveOrgIdSync, getOrgChannelName } from '../../../lib/tenantStorage';
 
 // Sub-components
 import { MergedQueueItem, QueueViewMode } from './queue/types';
@@ -98,15 +99,28 @@ const StockShootQueue: React.FC<StockShootQueueProps> = ({
 
     // Keep a stable ref of queue items to avoid real-time connection teardowns on state edits
     const queueItemsRef = useRef(queueItems);
+    const [activeOrgId, setActiveOrgId] = useState<string>(() => getActiveOrgIdSync());
+
     useEffect(() => {
         queueItemsRef.current = queueItems;
     }, [queueItems]);
 
     useEffect(() => {
+        const handleWorkspaceSwitch = (e: Event) => {
+            const customEvent = e as CustomEvent<{ orgId?: string }>;
+            const nextOrgId = customEvent.detail?.orgId || getActiveOrgIdSync();
+            setActiveOrgId(nextOrgId);
+            setSelectedIds([]);
+        };
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        return () => window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
+    }, []);
+
+    useEffect(() => {
         // Smart fingerprinted background check on mount
         checkAndRefreshIfNeeded(true);
 
-        const channel = supabase.channel('shoot-queue-lazy-realtime')
+        const channel = supabase.channel(getOrgChannelName('shoot-queue-lazy-realtime', activeOrgId))
             .on('postgres_changes', { event: '*', schema: 'public', table: 'contents' }, (payload) => {
                 const eventType = payload.eventType;
                 const oldRec = payload.old as any;
@@ -185,7 +199,7 @@ const StockShootQueue: React.FC<StockShootQueueProps> = ({
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [checkAndRefreshIfNeeded, injectSingleItem, updateLocalItem, removeItemLocally]);
+    }, [activeOrgId, checkAndRefreshIfNeeded, injectSingleItem, updateLocalItem, removeItemLocally]);
 
     // Selection Handlers
     const handleToggleSelect = (id: string) => {

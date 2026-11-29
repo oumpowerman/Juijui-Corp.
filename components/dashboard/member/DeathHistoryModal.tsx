@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../../lib/supabase';
+import { getActiveOrgIdSync } from '../../../lib/tenantStorage';
+import { handleDeathSequence } from '../../../lib/gamification/deathSystem';
 import { HPDeathLog } from '../../../types';
 import {
   X,
@@ -39,12 +41,55 @@ const DeathHistoryModal: React.FC<DeathHistoryModalProps> = ({
       if (!isOpen || !userId) return;
 
       setIsLoading(true);
+      const activeOrgId = getActiveOrgIdSync();
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('hp_death_logs')
         .select('*')
+        .eq('org_id', activeOrgId)
         .eq('user_id', userId)
+        .order('death_number', { ascending: false })
         .order('created_at', { ascending: false });
+
+      // Auto-heal: หากผู้ใช้มี death_count > 0 จากระบบอัตโนมัติ (pg_cron) แต่ยังไม่มี Snapshot ใน hp_death_logs
+      // หรือ Snapshot ล่าสุดมี recentPenalties ว่างเปล่า ให้สร้าง/ซ่อม Snapshot จาก game_logs (hp_change < 0) ทันที
+      const { data: profileData } = await supabase
+        .from('profiles')
+        .select('death_count, level, xp, available_points, hp')
+        .eq('id', userId)
+        .maybeSingle();
+
+      const actualDeathCount = Number(profileData?.death_count || 0);
+      const latestLog = data && data.length > 0 ? data[0] : null;
+      const latestPenaltiesCount = latestLog?.snapshot_data?.recentPenalties?.filter((p: any) => p.hpChange < 0)?.length || 0;
+
+      if (
+        actualDeathCount > 0 &&
+        (!data || data.length < actualDeathCount || latestPenaltiesCount === 0)
+      ) {
+        await handleDeathSequence(
+          userId,
+          actualDeathCount,
+          {
+            level: profileData?.level ?? 1,
+            xp: profileData?.xp ?? 0,
+            availablePoints: profileData?.available_points ?? 0,
+            hp: profileData?.hp ?? 0
+          },
+          activeOrgId
+        );
+
+        const refreshed = await supabase
+          .from('hp_death_logs')
+          .select('*')
+          .eq('org_id', activeOrgId)
+          .eq('user_id', userId)
+          .order('death_number', { ascending: false })
+          .order('created_at', { ascending: false });
+
+        data = refreshed.data;
+        error = refreshed.error;
+      }
 
       if (!isMounted) return;
 
@@ -93,21 +138,25 @@ const DeathHistoryModal: React.FC<DeathHistoryModalProps> = ({
   const penalties = useMemo(() => {
     if (!selectedLog) return [];
 
-    const raw =
-        selectedLog.snapshotData?.recentPenalties?.filter(
+    const raw = [
+      ...(selectedLog.snapshotData?.recentPenalties?.filter(
         (p: any) => p.hpChange < 0
-        ) ?? [];
+      ) ?? [])
+    ].sort(
+      (a: any, b: any) =>
+        new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()
+    );
 
     let cumulative = 0;
 
     return raw.map((p: any) => {
-        cumulative += p.hpChange; // hpChange เป็นค่าติดลบอยู่แล้ว
-        return {
+      cumulative += p.hpChange; // hpChange เป็นค่าติดลบอยู่แล้ว
+      return {
         ...p,
         cumulative
-        };
+      };
     });
-    }, [selectedLog]);
+  }, [selectedLog]);
 
   if (!isOpen) return null;
 
@@ -316,28 +365,58 @@ const DeathHistoryModal: React.FC<DeathHistoryModalProps> = ({
                         </div>
                   </div>
 
+                  {/* OVERDUE TASKS AT DEATH */}
+                  {(selectedLog.snapshotData?.overdueTasks?.length ?? 0) > 0 && (
+                    <div className="bg-white/60 backdrop-blur-xl border border-white/40 rounded-3xl p-4 md:p-6 shadow-md">
+                      <h3 className="text-sm md:text-base font-bold text-amber-600 mb-3 flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 md:w-5 md:h-5 text-amber-500 shrink-0" />
+                        <span>งานที่ค้างส่ง ณ ตอนที่ HP หมด ({selectedLog.snapshotData.overdueTasks.length} งาน)</span>
+                      </h3>
+                      <div className="space-y-2">
+                        {selectedLog.snapshotData.overdueTasks.map((t: any, idx: number) => (
+                          <div
+                            key={t.id || idx}
+                            className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-white/60 border border-white/40 text-xs md:text-sm font-bold"
+                          >
+                            <span className="text-slate-700 truncate min-w-0 flex-1">
+                              {t.title || 'งานไม่มีชื่อ'}
+                            </span>
+                            <span className="text-amber-600 tabular-nums shrink-0">
+                              ช้า {Math.max(1, Number(t.delayDays || 1))} วัน
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* STATS */}
                   <div className="grid grid-cols-3 gap-2 md:gap-4">
                     <div className="bg-white/60 backdrop-blur-xl p-3 md:p-4 rounded-2xl border border-white/40 text-center">
                       <p className="text-[10px] md:text-xs text-slate-500 font-bold">
                         Level
                       </p>
-                      <p className="text-base md:text-xl font-bold text-indigo-600">
-                        {selectedLog.snapshotData?.statsAtDeath?.level ?? '-'}
+                      <p className="text-base md:text-xl font-bold text-indigo-600 tabular-nums">
+                        {selectedLog.snapshotData?.statsAtDeath?.level ??
+                          (selectedLog.snapshotData?.statsAtDeath as any)?.newLevel ??
+                          '-'}
                       </p>
                     </div>
                     <div className="bg-white/60 backdrop-blur-xl p-3 md:p-4 rounded-2xl border border-white/40 text-center">
                       <p className="text-[10px] md:text-xs text-slate-500 font-bold">XP</p>
-                      <p className="text-base md:text-xl font-bold text-yellow-600">
-                        {selectedLog.snapshotData?.statsAtDeath?.xp ?? '-'}
+                      <p className="text-base md:text-xl font-bold text-yellow-600 tabular-nums">
+                        {selectedLog.snapshotData?.statsAtDeath?.xp ??
+                          (selectedLog.snapshotData?.statsAtDeath as any)?.newXp ??
+                          '-'}
                       </p>
                     </div>
                     <div className="bg-white/60 backdrop-blur-xl p-3 md:p-4 rounded-2xl border border-white/40 text-center">
                       <p className="text-[10px] md:text-xs text-slate-500 font-bold">
                         Coins
                       </p>
-                      <p className="text-base md:text-xl font-bold text-emerald-600">
+                      <p className="text-base md:text-xl font-bold text-emerald-600 tabular-nums">
                         {selectedLog.snapshotData?.statsAtDeath?.availablePoints ??
+                          (selectedLog.snapshotData?.statsAtDeath as any)?.newCoins ??
                           '-'}
                       </p>
                     </div>

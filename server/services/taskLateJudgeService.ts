@@ -112,7 +112,7 @@ async function evaluateOrgOverdueTasksFallback(orgId: string, todayStr: string):
     const [{ data: activeMembers }, { data: todayLeaves }] = await Promise.all([
         serverSupabase
             .from('organization_members')
-            .select('user_id, profiles:user_id (id, hp, max_hp, available_points, death_count, hp_depleted_at, is_approved, is_active, status)')
+            .select('user_id, profiles:user_id (id, level, xp, hp, max_hp, available_points, death_count, hp_depleted_at, is_approved, is_active, status)')
             .eq('org_id', orgId)
             .eq('status', 'ACTIVE'),
         serverSupabase
@@ -198,6 +198,31 @@ async function evaluateOrgOverdueTasksFallback(orgId: string, todayStr: string):
             const nextDeathCount = isDeath ? Number(profile.death_count ?? 0) + 1 : Number(profile.death_count ?? 0);
             const nextDepletedAt = newHp <= 0 && !profile.hp_depleted_at ? new Date().toISOString() : profile.hp_depleted_at;
 
+            // 1. Insert TASK_LATE penalty into game_logs FIRST so death triggers & snapshots include the fatal blow
+            await serverSupabase.from('game_logs').insert({
+                org_id: orgId,
+                user_id: memberId,
+                action_type: 'TASK_LATE',
+                xp_change: 0,
+                hp_change: -progressiveHpDamage,
+                jp_change: -coinPenaltyPerDay,
+                description: `โดนหักคะแนน! "${taskLabel}" ล่าช้า (ช้า ${daysLate} วัน) [${penaltyTag}]`,
+                related_id: task.id
+            });
+
+            if (isDeath) {
+                await serverSupabase.from('game_logs').insert({
+                    org_id: orgId,
+                    user_id: memberId,
+                    action_type: 'LEVEL_DOWN',
+                    xp_change: 0,
+                    hp_change: 0,
+                    jp_change: 0,
+                    description: '💀 คุณพ่ายแพ้เนื่องจากค่าพลังชีวิต (HP) หมดลงจากบทลงโทษงานส่งล่าช้า'
+                });
+            }
+
+            // 2. Update profile HP & death_count (fires PostgreSQL death snapshot trigger if installed)
             await serverSupabase
                 .from('profiles')
                 .update({
@@ -214,28 +239,89 @@ async function evaluateOrgOverdueTasksFallback(orgId: string, todayStr: string):
             profile.death_count = nextDeathCount;
             profile.hp_depleted_at = nextDepletedAt;
 
+            // 3. Ensure hp_death_logs snapshot is recorded idempotently on death
             if (isDeath) {
-                await serverSupabase.from('game_logs').insert({
-                    org_id: orgId,
-                    user_id: memberId,
-                    action_type: 'LEVEL_DOWN',
-                    xp_change: 0,
-                    hp_change: 0,
-                    jp_change: 0,
-                    description: '💀 คุณพ่ายแพ้เนื่องจากค่าพลังชีวิต (HP) หมดลงจากบทลงโทษงานส่งล่าช้า'
-                });
-            }
+                try {
+                    const { data: prevDeathRow } = await serverSupabase
+                        .from('hp_death_logs')
+                        .select('created_at')
+                        .eq('org_id', orgId)
+                        .eq('user_id', memberId)
+                        .lt('death_number', nextDeathCount)
+                        .order('death_number', { ascending: false })
+                        .limit(1)
+                        .maybeSingle();
 
-            await serverSupabase.from('game_logs').insert({
-                org_id: orgId,
-                user_id: memberId,
-                action_type: 'TASK_LATE',
-                xp_change: 0,
-                hp_change: -progressiveHpDamage,
-                jp_change: -coinPenaltyPerDay,
-                description: `โดนหักคะแนน! "${taskLabel}" ล่าช้า (ช้า ${daysLate} วัน) [${penaltyTag}]`,
-                related_id: task.id
-            });
+                    let penQuery = serverSupabase
+                        .from('game_logs')
+                        .select('action_type, hp_change, description, created_at')
+                        .eq('org_id', orgId)
+                        .eq('user_id', memberId)
+                        .lt('hp_change', 0);
+
+                    if (prevDeathRow?.created_at) {
+                        penQuery = penQuery.gt('created_at', prevDeathRow.created_at);
+                    }
+
+                    const { data: penaltyRows } = await penQuery
+                        .order('created_at', { ascending: false })
+                        .limit(25);
+
+                    const memberOverdueTasks = tasks
+                        .filter((t: any) => {
+                            const st = String(t.status || '').toUpperCase().trim();
+                            return !EXEMPT_STATUSES.has(st) && Array.isArray(t.assignee_ids) && t.assignee_ids.includes(memberId);
+                        })
+                        .map((t: any) => ({
+                            id: t.id,
+                            title: t.title,
+                            dueDate: t.end_date,
+                            delayDays: Math.max(1, diffCalendarDays(todayStr, getBangkokDateYMD(new Date(t.end_date))))
+                        }));
+
+                    const snapshotData = {
+                        overdueTasks: memberOverdueTasks,
+                        recentPenalties: [...(penaltyRows || [])].reverse().map((l: any) => ({
+                            actionType: l.action_type,
+                            hpChange: l.hp_change,
+                            description: l.description,
+                            createdAt: l.created_at
+                        })),
+                        statsAtDeath: {
+                            level: Number(profile.level ?? 1),
+                            xp: Number(profile.xp ?? 0),
+                            availablePoints: newPoints,
+                            hp: newHp
+                        }
+                    };
+
+                    const { data: existingDeath } = await serverSupabase
+                        .from('hp_death_logs')
+                        .select('id')
+                        .eq('org_id', orgId)
+                        .eq('user_id', memberId)
+                        .eq('death_number', nextDeathCount)
+                        .maybeSingle();
+
+                    if (existingDeath?.id) {
+                        await serverSupabase
+                            .from('hp_death_logs')
+                            .update({ snapshot_data: snapshotData })
+                            .eq('id', existingDeath.id);
+                    } else {
+                        await serverSupabase
+                            .from('hp_death_logs')
+                            .insert({
+                                org_id: orgId,
+                                user_id: memberId,
+                                death_number: nextDeathCount,
+                                snapshot_data: snapshotData
+                            });
+                    }
+                } catch (deathErr) {
+                    console.error('[TaskLateJudge] Failed to snapshot hp_death_logs:', deathErr);
+                }
+            }
 
             await serverSupabase.from('notifications').insert({
                 org_id: orgId,

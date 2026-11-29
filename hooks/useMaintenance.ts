@@ -110,8 +110,8 @@ export const useMaintenance = () => {
                 fileTotalBytes += tenantFiles.reduce((acc, file) => acc + file.size, 0);
             }
 
-            const { count: logRows } = await supabase.from('task_logs').select('id', { count: 'exact', head: true });
-            const { count: msgRows } = await supabase.from('team_messages').select('id', { count: 'exact', head: true });
+            const { count: logRows } = await supabase.from('task_logs').select('id', { count: 'exact', head: true }).eq('org_id', activeOrgId);
+            const { count: msgRows } = await supabase.from('team_messages').select('id', { count: 'exact', head: true }).eq('org_id', activeOrgId);
             const estimatedDbBytes = ((logRows || 0) * 500) + ((msgRows || 0) * 1000); 
 
             setStorageStats({
@@ -144,11 +144,12 @@ export const useMaintenance = () => {
     const prepareBackup = async (options: BackupOptions & { logs?: boolean, finance?: boolean }) => {
         setIsExporting(true);
         try {
+            const activeOrgId = getActiveOrgIdSync();
             const dataToBackup: any = {
                 exportedAt: new Date().toISOString(),
                 meta: {
                     version: '2.0',
-                    orgId: getActiveOrgIdSync(),
+                    orgId: activeOrgId,
                     included: Object.keys(options).filter(k => options[k as keyof typeof options])
                 },
                 data: {}
@@ -157,26 +158,26 @@ export const useMaintenance = () => {
             const promises = [];
 
             if (options.tasks) {
-                promises.push(supabase.from('tasks').select('*').then(res => dataToBackup.data.tasks = res.data || []));
+                promises.push(supabase.from('tasks').select('*').eq('org_id', activeOrgId).then(res => dataToBackup.data.tasks = res.data || []));
             }
             if (options.contents) {
-                promises.push(supabase.from('contents').select('*').then(res => dataToBackup.data.contents = res.data || []));
+                promises.push(supabase.from('contents').select('*').eq('org_id', activeOrgId).then(res => dataToBackup.data.contents = res.data || []));
             }
             if (options.chats) {
-                promises.push(supabase.from('team_messages').select('*').then(res => dataToBackup.data.chats = res.data || []));
+                promises.push(supabase.from('team_messages').select('*').eq('org_id', activeOrgId).then(res => dataToBackup.data.chats = res.data || []));
             }
             if (options.profiles) {
-                promises.push(supabase.from('profiles').select('*').then(res => dataToBackup.data.profiles = res.data || []));
+                promises.push(supabase.from('profiles').select('*').eq('current_org_id', activeOrgId).then(res => dataToBackup.data.profiles = res.data || []));
             }
             
             if (options.logs) {
-                 promises.push(supabase.from('task_logs').select('*').then(res => dataToBackup.data.task_logs = res.data || []));
-                 promises.push(supabase.from('game_logs').select('*').then(res => dataToBackup.data.game_logs = res.data || []));
-                 promises.push(supabase.from('notifications').select('*').then(res => dataToBackup.data.notifications = res.data || []));
+                 promises.push(supabase.from('task_logs').select('*').eq('org_id', activeOrgId).then(res => dataToBackup.data.task_logs = res.data || []));
+                 promises.push(supabase.from('game_logs').select('*').eq('org_id', activeOrgId).then(res => dataToBackup.data.game_logs = res.data || []));
+                 promises.push(supabase.from('notifications').select('*').eq('org_id', activeOrgId).then(res => dataToBackup.data.notifications = res.data || []));
             }
 
             if (options.finance !== false) {
-                 promises.push(supabase.from('finance_transactions').select('*').then(res => dataToBackup.data.finance = res.data || []));
+                 promises.push(supabase.from('finance_transactions').select('*').eq('org_id', activeOrgId).then(res => dataToBackup.data.finance = res.data || []));
             }
 
             await Promise.all(promises);
@@ -222,17 +223,17 @@ export const useMaintenance = () => {
                 allStorageFiles = [...allStorageFiles, ...tenantFiles];
             }
 
-            // 2. Get all URLs from DB (automatically RLS-filtered to current organization) to compare
+            // 2. Get all URLs from DB explicitly filtered to current organization to compare
             const [profiles, inventory, duties, messages, channels, attendanceLogs, leaveRequests, payrollSlips, financeTx] = await Promise.all([
                 supabase.from('profiles').select('avatar_url'),
-                supabase.from('inventory_items').select('image_url'),
-                supabase.from('duties').select('proof_image_url, appeal_proof_url'),
-                supabase.from('team_messages').select('content').filter('message_type', 'in', '("IMAGE","FILE")'),
-                supabase.from('channels').select('logo_url'),
-                supabase.from('attendance_logs').select('attachment_urls'),
-                supabase.from('leave_requests').select('attachment_urls'),
-                supabase.from('payroll_slips').select('transfer_slip_url'),
-                supabase.from('finance_transactions').select('receipt_url')
+                supabase.from('inventory_items').select('image_url').eq('org_id', activeOrgId),
+                supabase.from('duties').select('proof_image_url, appeal_proof_url').eq('org_id', activeOrgId),
+                supabase.from('team_messages').select('content').eq('org_id', activeOrgId).filter('message_type', 'in', '("IMAGE","FILE")'),
+                supabase.from('channels').select('logo_url').eq('org_id', activeOrgId),
+                supabase.from('attendance_logs').select('attachment_urls').eq('org_id', activeOrgId),
+                supabase.from('leave_requests').select('attachment_urls').eq('org_id', activeOrgId),
+                supabase.from('payroll_slips').select('transfer_slip_url').eq('org_id', activeOrgId),
+                supabase.from('finance_transactions').select('receipt_url').eq('org_id', activeOrgId)
             ]);
 
             const usedUrls = new Set<string>();
@@ -331,22 +332,24 @@ export const useMaintenance = () => {
     const analyzeOldData = async (months: number, targetStatuses: string[] = ['DONE', 'REJECTED', 'CANCELLED']) => {
         setIsAnalyzing(true);
         try {
+            const activeOrgId = getActiveOrgIdSync();
             const cutoffDate = addMonths(new Date(), -months).toISOString();
 
-            // 1. Logs
-            const { count: taskLogCount } = await supabase.from('task_logs').select('*', { count: 'exact', head: true }).lt('created_at', cutoffDate);
-            const { count: gameLogCount } = await supabase.from('game_logs').select('*', { count: 'exact', head: true }).lt('created_at', cutoffDate);
+            // 1. Logs (Org-Scoped)
+            const { count: taskLogCount } = await supabase.from('task_logs').select('*', { count: 'exact', head: true }).eq('org_id', activeOrgId).lt('created_at', cutoffDate);
+            const { count: gameLogCount } = await supabase.from('game_logs').select('*', { count: 'exact', head: true }).eq('org_id', activeOrgId).lt('created_at', cutoffDate);
             
-            // 2. Notifications
-            const { count: notifCount } = await supabase.from('notifications').select('*', { count: 'exact', head: true }).lt('created_at', cutoffDate);
+            // 2. Notifications (Org-Scoped)
+            const { count: notifCount } = await supabase.from('notifications').select('*', { count: 'exact', head: true }).eq('org_id', activeOrgId).lt('created_at', cutoffDate);
 
-            // 3. Chats
-            const { count: chatCount } = await supabase.from('team_messages').select('*', { count: 'exact', head: true }).lt('created_at', cutoffDate);
+            // 3. Chats (Org-Scoped)
+            const { count: chatCount } = await supabase.from('team_messages').select('*', { count: 'exact', head: true }).eq('org_id', activeOrgId).lt('created_at', cutoffDate);
             
-            // 4. Tasks/Contents
+            // 4. Tasks/Contents (Org-Scoped)
             const { count: contentCount } = await supabase
                 .from('contents')
                 .select('*', { count: 'exact', head: true })
+                .eq('org_id', activeOrgId)
                 .lt('end_date', cutoffDate)
                 .in('status', targetStatuses);
             
@@ -354,6 +357,7 @@ export const useMaintenance = () => {
             const { count: taskCount } = await supabase
                 .from('tasks')
                 .select('*', { count: 'exact', head: true })
+                .eq('org_id', activeOrgId)
                 .lt('end_date', cutoffDate)
                 .in('status', targetStatuses);
 
@@ -376,7 +380,7 @@ export const useMaintenance = () => {
         }
     };
 
-    // Updated: Accept `categories` to selectively clean
+    // Updated: Accept `categories` to selectively clean within current organization
     const performCleanup = async (
         months: number, 
         targetStatuses: string[], 
@@ -384,28 +388,29 @@ export const useMaintenance = () => {
     ) => {
         setIsCleaning(true);
         try {
+            const activeOrgId = getActiveOrgIdSync();
             const cutoffDate = addMonths(new Date(), -months).toISOString();
             
-            // 1. Delete Logs (Safe)
+            // 1. Delete Logs (Org-Scoped)
             if (categories.logs) {
-                await supabase.from('task_logs').delete().lt('created_at', cutoffDate);
-                await supabase.from('game_logs').delete().lt('created_at', cutoffDate);
+                await supabase.from('task_logs').delete().eq('org_id', activeOrgId).lt('created_at', cutoffDate);
+                await supabase.from('game_logs').delete().eq('org_id', activeOrgId).lt('created_at', cutoffDate);
             }
 
-            // 2. Delete Notifications
+            // 2. Delete Notifications (Org-Scoped)
             if (categories.notifs) {
-                await supabase.from('notifications').delete().lt('created_at', cutoffDate);
+                await supabase.from('notifications').delete().eq('org_id', activeOrgId).lt('created_at', cutoffDate);
             }
             
-            // 3. Delete Chats
+            // 3. Delete Chats (Org-Scoped)
             if (categories.chats) {
-                await supabase.from('team_messages').delete().lt('created_at', cutoffDate);
+                await supabase.from('team_messages').delete().eq('org_id', activeOrgId).lt('created_at', cutoffDate);
             }
 
-            // 4. Delete Core Data (Tasks/Contents)
+            // 4. Delete Core Data (Tasks/Contents Org-Scoped)
             if (categories.tasks) {
-                await supabase.from('contents').delete().lt('end_date', cutoffDate).in('status', targetStatuses);
-                await supabase.from('tasks').delete().lt('end_date', cutoffDate).in('status', targetStatuses);
+                await supabase.from('contents').delete().eq('org_id', activeOrgId).lt('end_date', cutoffDate).in('status', targetStatuses);
+                await supabase.from('tasks').delete().eq('org_id', activeOrgId).lt('end_date', cutoffDate).in('status', targetStatuses);
             }
 
             // * SAFEGUARD: Never delete 'finance_transactions' automatically here *

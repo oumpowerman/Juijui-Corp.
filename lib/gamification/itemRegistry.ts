@@ -1,6 +1,7 @@
 import { supabase } from '../supabase';
 import { ShopItem, GameConfig } from '../../types';
 import { evaluateAction } from '../gameLogic';
+import { getActiveOrgIdSync } from '../tenantStorage';
 
 /**
  * 🧪 ItemEffectRegistry
@@ -27,6 +28,7 @@ export const ItemEffectRegistry: Record<string, (ctx: ItemEffectContext) => Prom
      * Effect: เพิ่ม HP ตามค่า effectValue
      */
     'HEAL_HP': async ({ userId, inventoryId, item, config }) => {
+        const activeOrgId = getActiveOrgIdSync();
         const { data: user } = await supabase.from('profiles').select('hp, max_hp').eq('id', userId).single();
         
         if (!user) return { success: false, message: 'ไม่พบข้อมูลผู้ใช้' };
@@ -35,6 +37,7 @@ export const ItemEffectRegistry: Record<string, (ctx: ItemEffectContext) => Prom
         }
 
         const newHp = Math.min(user.max_hp, user.hp + item.effectValue);
+        const actualHpGained = newHp - user.hp;
         
         // 1. Update Profile
         const { error: updateError } = await supabase.from('profiles').update({ hp: newHp }).eq('id', userId);
@@ -50,17 +53,18 @@ export const ItemEffectRegistry: Record<string, (ctx: ItemEffectContext) => Prom
         const logResult = evaluateAction('ITEM_USE', { 
             itemName: item.name, 
             effectType: item.effectType, 
-            effectValue: item.effectValue 
+            effectValue: actualHpGained 
         }, config);
 
         await supabase.from('game_logs').insert({
+            org_id: activeOrgId,
             user_id: userId,
             action_type: 'ITEM_USE',
-            hp_change: item.effectValue,
+            hp_change: actualHpGained,
             description: logResult.message
         });
 
-        return { success: true, message: `ใช้ ${item.name} สำเร็จ! ฟื้นฟู HP +${item.effectValue}` };
+        return { success: true, message: `ใช้ ${item.name} สำเร็จ! ฟื้นฟู HP +${actualHpGained}` };
     },
 
     /**
@@ -78,11 +82,13 @@ export const ItemEffectRegistry: Record<string, (ctx: ItemEffectContext) => Prom
      * ⏰ Time Warp (นาฬิกาย้อนเวลา)
      * Effect: ล้างโทษล่าสุด (HP Penalty) และคืนแต้มบางส่วน
      */
-    'REMOVE_LATE': async ({ userId, inventoryId, item, config }) => {
+    'REMOVE_LATE': async ({ userId, inventoryId, item }) => {
+        const activeOrgId = getActiveOrgIdSync();
         // ค้นหา Log ล่าสุดที่เป็นบทลงโทษ (HP < 0)
         const { data: lastPenalty } = await supabase
             .from('game_logs')
             .select('*')
+            .eq('org_id', activeOrgId)
             .eq('user_id', userId)
             .lt('hp_change', 0)
             .order('created_at', { ascending: false })
@@ -100,6 +106,7 @@ export const ItemEffectRegistry: Record<string, (ctx: ItemEffectContext) => Prom
         if (!user) return { success: false, message: 'ไม่พบข้อมูลผู้ใช้' };
 
         const newHp = Math.min(user.max_hp, user.hp + hpRefund);
+        const actualHpRefunded = newHp - user.hp;
         
         // 2. Update Profile
         await supabase.from('profiles').update({ 
@@ -114,15 +121,17 @@ export const ItemEffectRegistry: Record<string, (ctx: ItemEffectContext) => Prom
 
         // 4. Log Action
         await supabase.from('game_logs').insert({
+            org_id: activeOrgId,
             user_id: userId,
             action_type: 'TIME_WARP_REFUND',
-            hp_change: hpRefund,
+            hp_change: actualHpRefunded,
             description: `⏰ ใช้ ${item.name} ล้างโทษจาก: ${lastPenalty.description}`
         });
 
         return { 
             success: true, 
-            message: `ย้อนเวลาสำเร็จ! ล้างโทษ "${lastPenalty.description}" และคืนค่า HP +${hpRefund}` 
+            message: `ย้อนเวลาสำเร็จ! ล้างโทษ "${lastPenalty.description}" และคืนค่า HP +${actualHpRefunded}` 
         };
     }
 };
+

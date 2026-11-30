@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, AlertTriangle, ShoppingBag, Settings } from 'lucide-react';
+import { X, AlertTriangle, ShoppingBag, Settings, Skull } from 'lucide-react';
 
 interface MobileActionSheetProps {
     isOpen: boolean;
@@ -12,6 +12,8 @@ interface MobileActionSheetProps {
     toggleShop: () => void;
     isAdmin: boolean;
     onManageClick?: () => void;
+    canAuditHp?: boolean;
+    onOpenHpAudit?: () => void;
 }
 
 export const MobileActionSheet: React.FC<MobileActionSheetProps> = ({
@@ -22,7 +24,9 @@ export const MobileActionSheet: React.FC<MobileActionSheetProps> = ({
     isShopOpen,
     toggleShop,
     isAdmin,
-    onManageClick
+    onManageClick,
+    canAuditHp = false,
+    onOpenHpAudit
 }) => {
     const [mounted, setMounted] = useState(false);
 
@@ -142,6 +146,27 @@ export const MobileActionSheet: React.FC<MobileActionSheetProps> = ({
                                 </div>
                             </motion.button>
 
+                            {/* HP Penalty & Death Audit Action (Admin & CEO Only) */}
+                            {canAuditHp && onOpenHpAudit && (
+                                <motion.button
+                                    whileTap={{ scale: 0.98 }}
+                                    onClick={() => {
+                                        onClose();
+                                        onOpenHpAudit();
+                                    }}
+                                    className="flex items-center gap-4 p-4 rounded-2xl bg-gradient-to-br from-rose-500/5 to-red-500/5 hover:from-rose-500/10 hover:to-red-500/10 border border-rose-200/80 text-left transition-all active:scale-95 w-full"
+                                    id="mobile-action-hp-audit-btn"
+                                >
+                                    <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-rose-500 to-red-600 text-white flex items-center justify-center shadow-md shrink-0">
+                                        <Skull className="w-5 h-5 text-white" />
+                                    </div>
+                                    <div className="flex-1">
+                                        <p className="text-sm font-bold text-gray-800">ตรวจสอบประวัติ HP / การตาย</p>
+                                        <p className="text-xs text-rose-600 font-medium mt-0.5">ดูบันทึกโดนหักเลือด & สาเหตุการตายรายคน</p>
+                                    </div>
+                                </motion.button>
+                            )}
+
                             {/* Settings/Manage Action (Admin Only) */}
                             {isAdmin && onManageClick && (
                                 <motion.button
@@ -170,3 +195,4 @@ export const MobileActionSheet: React.FC<MobileActionSheetProps> = ({
         document.body
     );
 };
+

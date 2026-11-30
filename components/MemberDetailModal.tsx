@@ -11,9 +11,17 @@ interface MemberDetailModalProps {
     isOpen: boolean;
     onClose: () => void;
     user: User | null;
+    canAuditHp?: boolean;
+    onOpenHpAudit?: (user: User) => void;
 }
 
-const MemberDetailModal: React.FC<MemberDetailModalProps> = ({ isOpen, onClose, user }) => {
+const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
+    isOpen,
+    onClose,
+    user,
+    canAuditHp = false,
+    onOpenHpAudit
+}) => {
     const { annualHolidays, calendarExceptions } = useMasterData();
 
     // Calculate Level Progress (Example: 1000 XP per level)
@@ -194,7 +202,7 @@ const MemberDetailModal: React.FC<MemberDetailModalProps> = ({ isOpen, onClose, 
                                 </div>
 
                                 {/* Level Progress Bar */}
-                                <div className="mb-8">
+                                <div className="mb-6">
                                     <div className="flex justify-between text-xs font-bold text-gray-400 mb-2 px-1">
                                         <span>Progress to Lv.{ (user.level || 1) + 1 }</span>
                                         <span className="text-indigo-500">{levelProgress.toFixed(0)}%</span>
@@ -208,6 +216,33 @@ const MemberDetailModal: React.FC<MemberDetailModalProps> = ({ isOpen, onClose, 
                                         </div>
                                     </div>
                                 </div>
+
+                                {/* Admin / CEO Quick Action: Open HP Penalty & Death Audit for this Member */}
+                                {canAuditHp && onOpenHpAudit && (
+                                    <div className="mb-6">
+                                        <button
+                                            onClick={() => onOpenHpAudit(user)}
+                                            className="w-full py-3.5 px-4 rounded-2xl bg-rose-50 hover:bg-rose-100/80 border border-rose-200 text-rose-700 font-bold text-xs sm:text-sm flex items-center justify-between gap-3 transition-colors shadow-xs"
+                                        >
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <div className="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                                                    <Skull className="w-4 h-4" />
+                                                </div>
+                                                <div className="text-left min-w-0">
+                                                    <p className="text-xs sm:text-sm font-bold text-rose-800 truncate">
+                                                        ดูประวัติโดนหัก HP & สาเหตุการตาย
+                                                    </p>
+                                                    <p className="text-[11px] font-semibold text-rose-600/80 tabular-nums truncate">
+                                                        HP ปัจจุบัน {user.hp ?? 100}/{user.maxHp || 100} · ตายสะสม {user.deathCount || 0} ครั้ง
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <span className="text-xs font-bold text-rose-700 whitespace-nowrap shrink-0">
+                                                ตรวจสอบ →
+                                            </span>
+                                        </button>
+                                    </div>
+                                )}
 
                                 {/* Bio Section */}
                                 <div className="relative mb-6 group">

@@ -29,6 +29,7 @@ import RandomizerModal from './team/RandomizerModal';
 import { OverdueTasksSection } from './team/OverdueTasksSection';
 import TeamTaskDuplicateModal, { TeamTaskDuplicateRequest } from './team/modals/TeamTaskDuplicateModal';
 import TeamTaskContextMenu, { TeamTaskContextMenuState } from './team/modals/TeamTaskContextMenu';
+import TeamHpPenaltyAuditModal from './team/modals/TeamHpPenaltyAuditModal';
 
 // Lazy Load Tribunal Components
 const TribunalReportModal = React.lazy(() => import('./team/TribunalReportModal'));
@@ -98,6 +99,8 @@ const TeamView: React.FC<TeamViewProps> = ({
   const [isManageModalOpen, setIsManageModalOpen] = useState(false);
   const [isRandomizerOpen, setIsRandomizerOpen] = useState(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [isHpAuditOpen, setIsHpAuditOpen] = useState(false);
+  const [hpAuditTargetUserId, setHpAuditTargetUserId] = useState<string | null>(null);
   const [selectedMember, setSelectedMember] = useState<User | null>(null);
   const [duplicateRequest, setDuplicateRequest] = useState<TeamTaskDuplicateRequest | null>(null);
   const [taskContextMenu, setTaskContextMenu] = useState<TeamTaskContextMenuState | null>(null);
@@ -118,6 +121,12 @@ const TeamView: React.FC<TeamViewProps> = ({
   const internData = useInterns(viewMode === 'INTERNS'); // Lazy load interns only when needed
   
   const isAdmin = currentUser?.role === 'ADMIN';
+  const canAuditHp = useMemo(() => {
+      if (!currentUser) return false;
+      if (currentUser.role === 'ADMIN') return true;
+      const pos = (currentUser.position || '').trim().toUpperCase();
+      return pos === 'CEO' || /\bCEO\b/.test(pos);
+  }, [currentUser]);
 
   // --- 1. FILTER HOOK ---
   const {
@@ -377,6 +386,11 @@ const TeamView: React.FC<TeamViewProps> = ({
             setViewMode={handleSetViewMode}
             onOpenRandomizer={() => setIsRandomizerOpen(true)}
             onOpenReport={() => setIsReportModalOpen(true)}
+            canAuditHp={canAuditHp}
+            onOpenHpAudit={() => {
+                setHpAuditTargetUserId(null);
+                setIsHpAuditOpen(true);
+            }}
         />
 
         <AnimatePresence mode="wait" custom={direction}>
@@ -500,6 +514,7 @@ const TeamView: React.FC<TeamViewProps> = ({
                         userTaskMap={userTaskMap}
                         weekDays={weekDays}
                         onEditTask={onEditTask}
+                        onSelectUser={setSelectedMember}
                         channels={channels}
                         masterOptions={masterOptions}
                         currentUser={currentUser}
@@ -576,7 +591,29 @@ const TeamView: React.FC<TeamViewProps> = ({
         </AnimatePresence>
 
         {/* Modals */}
-        <MemberDetailModal isOpen={!!selectedMember} onClose={() => setSelectedMember(null)} user={selectedMember} />
+        <MemberDetailModal
+            isOpen={!!selectedMember}
+            onClose={() => setSelectedMember(null)}
+            user={selectedMember}
+            canAuditHp={canAuditHp}
+            onOpenHpAudit={(targetUser) => {
+                setSelectedMember(null);
+                setHpAuditTargetUserId(targetUser.id);
+                setIsHpAuditOpen(true);
+            }}
+        />
+
+        {canAuditHp && (
+            <TeamHpPenaltyAuditModal
+                isOpen={isHpAuditOpen}
+                onClose={() => {
+                    setIsHpAuditOpen(false);
+                    setHpAuditTargetUserId(null);
+                }}
+                users={users}
+                initialUserId={hpAuditTargetUserId}
+            />
+        )}
 
 
         {isAdmin && currentUser && (

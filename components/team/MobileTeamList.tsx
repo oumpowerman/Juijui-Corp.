@@ -73,6 +73,7 @@ interface MobileTeamListProps {
     userTaskMap: Map<string, Task[]>;
     weekDays: Date[];
     onEditTask: (task: Task) => void;
+    onSelectUser?: (user: User) => void;
     channels?: Channel[];
     masterOptions?: MasterOption[];
     currentUser?: User | null;
@@ -84,6 +85,7 @@ interface MobileTeamCardProps {
     tasks: Task[];
     weekDays: Date[];
     onEditTask: (t: Task) => void;
+    onSelectUser?: (user: User) => void;
     channels?: Channel[];
     masterOptions?: MasterOption[];
     currentUser?: User | null;
@@ -282,6 +284,7 @@ const MobileTeamCard: React.FC<MobileTeamCardProps> = ({
     tasks, 
     weekDays, 
     onEditTask, 
+    onSelectUser,
     channels, 
     masterOptions, 
     currentUser,
@@ -372,7 +375,10 @@ const MobileTeamCard: React.FC<MobileTeamCardProps> = ({
             )}
 
             {/* Profile Row */}
-            <div className="flex gap-4">
+            <div
+                className={`flex gap-4 ${onSelectUser ? 'cursor-pointer' : ''}`}
+                onClick={() => onSelectUser?.(user)}
+            >
                 <div className="relative shrink-0">
                     <FeelingBubble 
                         userId={user.id} 
@@ -517,6 +523,7 @@ const MobileTeamList: React.FC<MobileTeamListProps> = ({
     userTaskMap, 
     weekDays, 
     onEditTask, 
+    onSelectUser,
     channels, 
     masterOptions, 
     currentUser,
@@ -525,8 +532,7 @@ const MobileTeamList: React.FC<MobileTeamListProps> = ({
     return (
         <div className="pb-32 space-y-1">
             <div className="flex items-center justify-between px-2.5 mb-3 pt-1">
-                <h3 className="text-[11px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                <h3 className="text-[11px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
                     ทีมทาสทุกคน ({users.length})
                 </h3>
             </div>
@@ -537,6 +543,7 @@ const MobileTeamList: React.FC<MobileTeamListProps> = ({
                     tasks={userTaskMap.get(user.id) || []} 
                     weekDays={weekDays}
                     onEditTask={onEditTask}
+                    onSelectUser={onSelectUser}
                     channels={channels}
                     masterOptions={masterOptions}
                     currentUser={currentUser}

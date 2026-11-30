@@ -174,52 +174,69 @@
   animation: fade-in 0.3s ease-out forwards;
 }
 
-/* Modern Scrollbar Styling (Premium & Slim) */
+/* Modern Ultra-Slim Scrollbar Styling (3px, No Arrows, Transparent Track) */
 * {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(99, 102, 241, 0.1) transparent;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(99, 102, 241, 0.16) transparent;
 }
 
 ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+  width: 3px;
+  height: 3px;
+}
+
+::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 ::-webkit-scrollbar-track {
-    background: transparent;
+  background: transparent !important;
 }
 
 ::-webkit-scrollbar-thumb {
-    background: rgba(99, 102, 241, 0.08);
-    border-radius: 100px;
-    border: 2px solid transparent;
-    background-clip: content-box;
-    transition: all 0.3s ease;
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+  transition: background-color 0.2s ease;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background: rgba(99, 102, 241, 0.32);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: rgba(99, 102, 241, 0.2);
-    border: 1px solid transparent;
-    background-clip: content-box;
+  background: rgba(99, 102, 241, 0.55);
 }
 
-/* Specific Scrollbar Utilities */
-.scrollbar-thin::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+/* Specific Ultra-Slim Scrollbar Utilities (2px) */
+.scrollbar-thin::-webkit-scrollbar,
+.custom-slim-scrollbar::-webkit-scrollbar,
+.ultra-slim-scroll::-webkit-scrollbar {
+  width: 2.5px !important;
+  height: 2.5px !important;
 }
-.scrollbar-thin::-webkit-scrollbar-thumb {
-  background-color: rgba(99, 102, 241, 0.1);
+.scrollbar-thin::-webkit-scrollbar-button,
+.custom-slim-scrollbar::-webkit-scrollbar-button,
+.ultra-slim-scroll::-webkit-scrollbar-button {
+  display: none !important;
 }
-.scrollbar-thin:hover::-webkit-scrollbar-thumb {
-  background-color: rgba(99, 102, 241, 0.3);
+.scrollbar-thin::-webkit-scrollbar-track,
+.custom-slim-scrollbar::-webkit-scrollbar-track,
+.ultra-slim-scroll::-webkit-scrollbar-track {
+  background: transparent !important;
 }
-
-.custom-slim-scrollbar::-webkit-scrollbar {
-  width: 4px;
+.scrollbar-thin::-webkit-scrollbar-thumb,
+.custom-slim-scrollbar::-webkit-scrollbar-thumb,
+.ultra-slim-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.22) !important;
+  border-radius: 9999px !important;
+  border: none !important;
 }
-.custom-slim-scrollbar::-webkit-scrollbar-thumb {
-  background-color: rgba(129, 140, 248, 0.2);
+.scrollbar-thin:hover::-webkit-scrollbar-thumb,
+.custom-slim-scrollbar:hover::-webkit-scrollbar-thumb,
+.ultra-slim-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(99, 102, 241, 0.42) !important;
 }
 
 /* ChannelCard & DutyCard Exclusive 1px Hover-Only Ultra-Slim Scrollbar */

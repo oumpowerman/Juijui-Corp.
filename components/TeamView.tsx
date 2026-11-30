@@ -453,57 +453,81 @@ const TeamView: React.FC<TeamViewProps> = ({
                 )}
 
                 {/* --- CONTROLS ROW: Date & Toolbar --- */}
-                <div className="flex flex-col xl:flex-row justify-between items-stretch xl:items-center gap-2.5 sm:gap-3 relative z-[150] bg-white/80 backdrop-blur-xl py-2 sm:py-2.5 px-3 sm:px-4 rounded-3xl border border-white/40 shadow-lg max-w-full overflow-x-auto lg:overflow-visible no-scrollbar">
+                <div className="flex flex-col xl:flex-row justify-between items-stretch xl:items-center gap-2.5 relative z-[150] bg-white/85 backdrop-blur-xl py-2.5 px-3 sm:px-4 rounded-2xl sm:rounded-3xl border border-white/80 shadow-md shadow-indigo-500/5 max-w-full overflow-x-auto lg:overflow-visible no-scrollbar">
                   
-                  {/* Date Navigator */}
-                  <div className="flex items-center bg-white p-1 sm:p-1.5 rounded-2xl border border-gray-200 shadow-sm w-fit shrink-0 mx-auto xl:mx-0">
-                          <button onClick={prevWeek} className="p-1.5 sm:p-2 hover:bg-gray-100 rounded-xl text-gray-500 transition-colors"><ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" /></button>
-                          <div className="flex flex-col items-center px-3 sm:px-4 min-w-[125px] sm:min-w-[140px]">
-                              <span className="text-[10px] sm:text-xs font-bold text-gray-400 uppercase tracking-wider">{isSameWeek(currentDate, new Date(), { weekStartsOn: 1 }) ? 'สัปดาห์นี้' : 'ช่วงวันที่'}</span>
-                              <span className="text-xs sm:text-sm font-black text-indigo-600">{format(start, 'd MMM')} - {format(end, 'd MMM')}</span>
-                          </div>
-                          <button onClick={nextWeek} className="p-1.5 sm:p-2 hover:bg-gray-100 rounded-xl text-gray-500 transition-colors"><ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" /></button>
-                          {!isSameWeek(currentDate, new Date(), { weekStartsOn: 1 }) && (
-                              <div className="border-l border-gray-200 pl-1 ml-1">
-                                  <button onClick={goToToday} className="px-2.5 py-1 text-xs font-bold bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 transition-colors ml-1">Today</button>
-                              </div>
-                          )}
+                  {/* Date Navigator (h-10 uniform height) */}
+                  <div className="flex items-center bg-slate-50/90 h-10 px-1 rounded-xl border border-slate-200/80 w-fit shrink-0 mx-auto xl:mx-0">
+                    <button
+                      onClick={prevWeek}
+                      className="h-8 w-8 flex items-center justify-center hover:bg-white hover:shadow-2xs rounded-lg text-slate-500 transition-all"
+                      aria-label="สัปดาห์ก่อนหน้า"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <div className="flex items-center gap-1.5 px-2.5 sm:px-3">
+                      <span className="text-[11px] font-semibold text-slate-400 whitespace-nowrap">
+                        {isSameWeek(currentDate, new Date(), { weekStartsOn: 1 }) ? 'สัปดาห์นี้' : 'ช่วงวันที่'}
+                      </span>
+                      <span className="text-xs sm:text-sm font-bold text-indigo-600 tabular-nums whitespace-nowrap">
+                        {format(start, 'd MMM')} - {format(end, 'd MMM')}
+                      </span>
+                    </div>
+                    <button
+                      onClick={nextWeek}
+                      className="h-8 w-8 flex items-center justify-center hover:bg-white hover:shadow-2xs rounded-lg text-slate-500 transition-all"
+                      aria-label="สัปดาห์ถัดไป"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                    {!isSameWeek(currentDate, new Date(), { weekStartsOn: 1 }) && (
+                      <div className="border-l border-slate-200 pl-1.5 ml-1">
+                        <button
+                          onClick={goToToday}
+                          className="h-7 px-2.5 text-xs font-bold bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 transition-colors"
+                        >
+                          Today
+                        </button>
+                      </div>
+                    )}
                   </div>
                   
                   {/* View Controls & Filter Toolbar */}
-                  <div className="flex flex-col md:flex-row flex-wrap xl:flex-nowrap gap-2 sm:gap-2.5 w-full xl:w-auto items-center min-w-0">
-                       <div className="flex-1 w-full md:w-auto overflow-visible min-w-0">
-                           <TeamToolbar 
-                              viewScope={viewScope} setViewScope={setViewScope}
-                              searchQuery={searchQuery} setSearchQuery={setSearchQuery}
-                              selectedPosition={selectedPosition} setSelectedPosition={setSelectedPosition}
-                              availablePositions={availablePositions}
-                              onReset={resetFilters}
-                           />
-                       </div>
-                       
-                       {/* My Tasks & Work History Buttons */}
-                       <div className="flex gap-2 w-full md:w-auto shrink-0 justify-end">
-                            <button 
-                                onClick={() => setIsWorkloadModalOpen(true)}
-                                className="flex-1 md:flex-none flex items-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs font-bold transition-all bg-indigo-50 text-indigo-600 hover:bg-indigo-100 border border-indigo-100 shadow-sm justify-center min-w-fit active:scale-95 whitespace-nowrap"
-                                title="My Tasks (งานของฉัน)"
-                            >
-                                <ClipboardList className="w-4 h-4 shrink-0" />
-                                <span className="hidden 2xl:inline">My Tasks</span>
-                                <span className="2xl:hidden hidden sm:inline">Tasks</span>
-                            </button>
+                  <div className="flex flex-col md:flex-row flex-wrap xl:flex-nowrap gap-2 w-full xl:w-auto items-center justify-end min-w-0">
+                    <div className="w-full md:w-auto overflow-visible min-w-0">
+                      <TeamToolbar 
+                        viewScope={viewScope} setViewScope={setViewScope}
+                        searchQuery={searchQuery} setSearchQuery={setSearchQuery}
+                        selectedPosition={selectedPosition} setSelectedPosition={setSelectedPosition}
+                        availablePositions={availablePositions}
+                        onReset={resetFilters}
+                      />
+                    </div>
 
-                            <button 
-                                onClick={() => setIsWorkHistoryOpen(true)}
-                                className="flex-1 md:flex-none flex items-center gap-1.5 px-3 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs font-bold transition-all bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200 shadow-sm justify-center group min-w-fit active:scale-95 whitespace-nowrap"
-                                title="Work History (ประวัติการทำงาน)"
-                            >
-                                <HistoryIcon className="w-4 h-4 shrink-0 group-hover:rotate-[-45deg] transition-transform" />
-                                <span className="hidden 2xl:inline">Work History</span>
-                                <span className="2xl:hidden hidden sm:inline">History</span>
-                            </button>
-                       </div>
+                    {/* Subtle Vertical Divider on Desktop */}
+                    <div className="hidden md:block w-px h-6 bg-slate-200/80 mx-0.5 shrink-0" />
+                    
+                    {/* My Tasks & Work History Buttons (h-10 uniform height) */}
+                    <div className="flex gap-2 w-full md:w-auto shrink-0 justify-end">
+                      <button 
+                        onClick={() => setIsWorkloadModalOpen(true)}
+                        className="flex-1 md:flex-none h-10 flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-bold transition-all bg-indigo-50 text-indigo-600 hover:bg-indigo-100 border border-indigo-200/60 justify-center min-w-fit active:scale-95 whitespace-nowrap"
+                        title="My Tasks (งานของฉัน)"
+                      >
+                        <ClipboardList className="w-4 h-4 shrink-0" />
+                        <span className="hidden 2xl:inline">My Tasks</span>
+                        <span className="2xl:hidden">Tasks</span>
+                      </button>
+
+                      <button 
+                        onClick={() => setIsWorkHistoryOpen(true)}
+                        className="flex-1 md:flex-none h-10 flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-bold transition-all bg-slate-100/90 text-slate-600 hover:bg-slate-200/80 border border-slate-200/80 justify-center group min-w-fit active:scale-95 whitespace-nowrap"
+                        title="Work History (ประวัติการทำงาน)"
+                      >
+                        <HistoryIcon className="w-4 h-4 shrink-0 group-hover:rotate-[-45deg] transition-transform" />
+                        <span className="hidden 2xl:inline">Work History</span>
+                        <span className="2xl:hidden">History</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 

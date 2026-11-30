@@ -1,84 +1,135 @@
 import React from 'react';
-import { X, Calendar, History as HistoryIcon, Timer, AlertTriangle, Clock } from 'lucide-react';
+import {
+  X,
+  History as HistoryIcon,
+  Timer,
+  AlertTriangle,
+  Clock
+} from 'lucide-react';
 import { User as UserType } from '../../../types';
 import { formatWorkload } from './workloadConstants';
 
 interface WorkloadHeaderProps {
-    currentUser: UserType;
-    totalHours: number;
-    activeTasksCount: number;
-    overdueCount: number;
-    todayCount: number;
-    onOpenHistory?: () => void;
-    onClose: () => void;
+  currentUser: UserType;
+  totalHours: number;
+  activeTasksCount: number;
+  overdueCount: number;
+  todayCount: number;
+  onOpenHistory?: () => void;
+  onClose: () => void;
 }
 
 const WorkloadHeader: React.FC<WorkloadHeaderProps> = ({
-    currentUser,
-    totalHours,
-    activeTasksCount,
-    overdueCount,
-    todayCount,
-    onOpenHistory,
-    onClose
+  currentUser,
+  totalHours,
+  activeTasksCount,
+  overdueCount,
+  todayCount,
+  onOpenHistory,
+  onClose
 }) => {
-    return (
-        <div className="px-4 md:px-8 py-4 md:py-6 bg-indigo-600 text-white shrink-0 relative overflow-hidden">
-            <div className="absolute top-0 right-0 p-4 opacity-10"><Calendar className="w-40 h-40" /></div>
-            
-            <div className="flex justify-between items-center relative z-10">
-                <div className="flex items-center gap-3 md:gap-4">
-                    <div className="p-0.5 md:p-1 bg-white/20 rounded-full border border-white/30">
-                        <img src={currentUser.avatarUrl} className="w-12 h-12 md:w-16 md:h-16 rounded-full object-cover bg-white" />
-                    </div>
-                    <div>
-                        <h2 className="text-xl md:text-3xl font-bold">สวัสดี, {currentUser.name.split(' ')[0]}! 👋</h2>
-                        <p className="text-indigo-100 text-xs md:text-base font-medium mt-0.5 md:mt-1">นี่คือรายการงานที่ค้างอยู่ของคุณ</p>
-                    </div>
-                </div>
-                <div className="flex gap-1.5 md:gap-2">
-                    {onOpenHistory && (
-                        <button 
-                            onClick={onOpenHistory}
-                            className="p-2 md:p-3 bg-white/10 hover:bg-white/20 rounded-full transition-colors text-white group"
-                            title="ดูประวัติการทำงาน"
-                        >
-                            <HistoryIcon className="w-5 h-5 md:w-6 md:h-6 group-hover:rotate-[-45deg] transition-transform" />
-                        </button>
-                    )}
-                    <button onClick={onClose} className="p-2 md:p-3 bg-white/20 hover:bg-white/30 rounded-full transition-colors text-white">
-                        <X className="w-5 h-5 md:w-6 md:h-6" />
-                    </button>
-                </div>
+  return (
+    <div className="px-4 sm:px-6 py-3.5 bg-indigo-600 text-white shrink-0 relative overflow-hidden border-b border-indigo-500/40">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 relative z-10">
+        {/* Left: Compact User Avatar & Greeting */}
+        <div className="flex items-center justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src={currentUser.avatarUrl}
+              alt={currentUser.name}
+              referrerPolicy="no-referrer"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl object-cover bg-white border border-white/30 shadow-xs shrink-0"
+            />
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold leading-tight truncate">
+                สวัสดี, {currentUser.name.split(' ')[0]}! 👋
+              </h2>
+              <p className="text-indigo-100 text-xs font-normal truncate mt-0.5">
+                รายการงานที่ค้างและภาระงานปัจจุบันของคุณ
+              </p>
             </div>
+          </div>
 
-            {/* Stats Bar */}
-            <div className="flex gap-2 md:gap-4 mt-4 md:mt-6 overflow-x-auto scrollbar-hide pb-2">
-                 {/* Total Hours Badge */}
-                <div className="flex items-center gap-2 bg-indigo-500/80 px-4 py-2 rounded-xl border border-indigo-400 backdrop-blur-md text-white whitespace-nowrap">
-                    <Timer className="w-4 h-4 text-yellow-300" />
-                    <span className="text-sm font-kanit font-bold">Total Load: {formatWorkload(totalHours)}</span>
-                </div>
-
-                <div className="flex items-center gap-2 bg-black/20 px-4 py-2 rounded-xl border border-white/10 backdrop-blur-md whitespace-nowrap">
-                    <div className="w-2.5 h-2.5 rounded-full bg-white animate-pulse"></div>
-                    <span className="text-sm font-kanit font-bold">{activeTasksCount} Active Tasks</span>
-                </div>
-                {overdueCount > 0 && (
-                    <div className="flex items-center gap-2 bg-red-500/80 px-4 py-2 rounded-xl border border-red-400 backdrop-blur-md text-white whitespace-nowrap">
-                        <AlertTriangle className="w-4 h-4" />
-                        <span className="text-sm font-kanit font-bold">{overdueCount} งานล่าช้า</span>
-                    </div>
-                )}
-                {todayCount > 0 && (
-                    <div className="flex items-center gap-2 bg-orange-500/80 px-4 py-2 rounded-xl border border-orange-400 backdrop-blur-md text-white whitespace-nowrap">
-                        <Clock className="w-4 h-4" />
-                        <span className="text-sm font-bold">{todayCount} ส่งวันนี้</span>
-                    </div>
-                )}
-            </div>
+          {/* Mobile Action Buttons (History & Close) */}
+          <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+            {onOpenHistory && (
+              <button
+                onClick={onOpenHistory}
+                className="w-9 h-9 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded-xl transition-colors text-white group"
+                title="ดูประวัติการทำงาน"
+                aria-label="ดูประวัติการทำงาน"
+              >
+                <HistoryIcon className="w-4 h-4 group-hover:rotate-[-45deg] transition-transform" />
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="w-9 h-9 flex items-center justify-center bg-white/20 hover:bg-rose-500 rounded-xl transition-colors text-white"
+              aria-label="ปิดหน้าต่าง"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
-    );
+
+        {/* Right: Inline Compact Stats Pills + Desktop Action Buttons */}
+        <div className="flex items-center justify-between lg:justify-end gap-2 sm:gap-2.5 overflow-x-auto scrollbar-hide">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 tabular-nums">
+            {/* Total Hours Badge */}
+            <div className="h-8 flex items-center gap-1.5 bg-indigo-500/80 px-3 rounded-xl border border-indigo-400/70 backdrop-blur-md text-white whitespace-nowrap">
+              <Timer className="w-3.5 h-3.5 text-yellow-300 shrink-0" />
+              <span className="text-xs font-bold">
+                Load: {formatWorkload(totalHours)}
+              </span>
+            </div>
+
+            {/* Active Tasks Badge */}
+            <div className="h-8 flex items-center gap-1.5 bg-indigo-950/35 px-3 rounded-xl border border-white/15 backdrop-blur-md whitespace-nowrap">
+              <div className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse shrink-0" />
+              <span className="text-xs font-bold">{activeTasksCount} Active</span>
+            </div>
+
+            {/* Overdue Badge */}
+            {overdueCount > 0 && (
+              <div className="h-8 flex items-center gap-1.5 bg-rose-500/90 px-3 rounded-xl border border-rose-400/80 backdrop-blur-md text-white whitespace-nowrap shadow-2xs">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span className="text-xs font-bold">{overdueCount} งานล่าช้า</span>
+              </div>
+            )}
+
+            {/* Due Today Badge */}
+            {todayCount > 0 && (
+              <div className="h-8 flex items-center gap-1.5 bg-amber-500/90 px-3 rounded-xl border border-amber-400/80 backdrop-blur-md text-white whitespace-nowrap">
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span className="text-xs font-bold">{todayCount} ส่งวันนี้</span>
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Action Buttons */}
+          <div className="hidden lg:flex items-center gap-1.5 pl-1 border-l border-indigo-400/40 shrink-0">
+            {onOpenHistory && (
+              <button
+                onClick={onOpenHistory}
+                className="w-9 h-9 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded-xl transition-colors text-white group"
+                title="ดูประวัติการทำงาน"
+                aria-label="ดูประวัติการทำงาน"
+              >
+                <HistoryIcon className="w-4 h-4 group-hover:rotate-[-45deg] transition-transform" />
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="w-9 h-9 flex items-center justify-center bg-white/20 hover:bg-rose-500 rounded-xl transition-colors text-white"
+              aria-label="ปิดหน้าต่าง"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 export default WorkloadHeader;

@@ -140,59 +140,59 @@ const MyWorkloadModal: React.FC<MyWorkloadModalProps> = ({
 
                     {/* Main Container */}
                     <motion.div 
-                        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                        initial={{ opacity: 0, scale: 0.96, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                        className="bg-white w-full md:max-w-5xl h-full md:h-[90vh] rounded-none md:rounded-[2.5rem] shadow-2xl overflow-hidden relative flex flex-col z-10 border-0 md:border-4 border-indigo-50"
+                        exit={{ opacity: 0, scale: 0.96, y: 20 }}
+                        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] as const }}
+                        className="bg-white w-full md:max-w-5xl h-[90dvh] md:h-[86dvh] max-h-[840px] rounded-t-[2rem] md:rounded-3xl shadow-2xl overflow-hidden relative flex flex-col z-10 border border-slate-200"
                     >
                         {/* Header */}
-                    <WorkloadHeader 
-                        currentUser={currentUser}
-                        totalHours={totalHours}
-                        activeTasksCount={myActiveTasks.length}
-                        overdueCount={overdueCount}
-                        todayCount={todayCount}
-                        onOpenHistory={onOpenHistory}
-                        onClose={onClose}
-                    />
+                        <WorkloadHeader 
+                            currentUser={currentUser}
+                            totalHours={totalHours}
+                            activeTasksCount={myActiveTasks.length}
+                            overdueCount={overdueCount}
+                            todayCount={todayCount}
+                            onOpenHistory={onOpenHistory}
+                            onClose={onClose}
+                        />
 
-                    {/* Controls */}
-                    <WorkloadControls 
-                        tabMode={tabMode}
-                        setTabMode={setTabMode}
-                        groupMode={groupMode}
-                        setGroupMode={setGroupMode}
-                        viewMode={viewMode}
-                        setViewMode={setViewMode}
-                        currentDate={currentDate}
-                        setCurrentDate={setCurrentDate}
-                        weekStart={weekStart}
-                        weekEnd={weekEnd}
-                    />
+                        {/* Controls */}
+                        <WorkloadControls 
+                            tabMode={tabMode}
+                            setTabMode={setTabMode}
+                            groupMode={groupMode}
+                            setGroupMode={setGroupMode}
+                            viewMode={viewMode}
+                            setViewMode={setViewMode}
+                            currentDate={currentDate}
+                            setCurrentDate={setCurrentDate}
+                            weekStart={weekStart}
+                            weekEnd={weekEnd}
+                        />
 
-                    {/* Content List */}
-                    <div className="flex-1 overflow-y-auto p-6 bg-[#f8fafc] space-y-8 scrollbar-thin scrollbar-thumb-gray-200">
-                        {tabMode === 'TEAM' ? (
-                            <TeamWorkloadTab 
-                                workloadData={workloadData}
-                                weekStart={weekStart}
-                                weekEnd={weekEnd}
-                                tasks={tasks}
-                                channels={channels}
-                                onOpenTask={onOpenTask}
-                            />
-                        ) : (
-                            <MyFocusTab 
-                                groupedTasks={groupedTasks}
-                                viewMode={viewMode}
-                                channels={channels}
-                                onOpenTask={onOpenTask}
-                                currentUser={currentUser}
-                            />
-                        )}
-                    </div>
-                </motion.div>
+                        {/* Content List */}
+                        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 bg-[#f8fafc] space-y-6 ultra-slim-scroll">
+                            {tabMode === 'TEAM' ? (
+                                <TeamWorkloadTab 
+                                    workloadData={workloadData}
+                                    weekStart={weekStart}
+                                    weekEnd={weekEnd}
+                                    tasks={tasks}
+                                    channels={channels}
+                                    onOpenTask={onOpenTask}
+                                />
+                            ) : (
+                                <MyFocusTab 
+                                    groupedTasks={groupedTasks}
+                                    viewMode={viewMode}
+                                    channels={channels}
+                                    onOpenTask={onOpenTask}
+                                    currentUser={currentUser}
+                                />
+                            )}
+                        </div>
+                    </motion.div>
             </motion.div>
         )}
     </AnimatePresence>

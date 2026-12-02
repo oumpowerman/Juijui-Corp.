@@ -1,11 +1,13 @@
-import React, { memo, useMemo } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
+import { clearCalendarDrag } from '../../utils/calendarDragStore';
 
 interface TaskAnimateWrapperProps {
     index: number;
     isMobileDot: boolean;
     isExpanded: boolean;
     onDragStart: (e: React.DragEvent) => void;
+    onDragEnd?: (e: React.DragEvent) => void;
     onClick: (e: React.MouseEvent) => void;
     onContextMenu?: (e: React.MouseEvent) => void;
     onMouseEnter: (e: React.MouseEvent) => void;
@@ -21,6 +23,7 @@ const TaskAnimateWrapper = React.forwardRef<HTMLDivElement, TaskAnimateWrapperPr
     isMobileDot,
     isExpanded,
     onDragStart,
+    onDragEnd,
     onClick,
     onContextMenu,
     onMouseEnter,
@@ -30,13 +33,15 @@ const TaskAnimateWrapper = React.forwardRef<HTMLDivElement, TaskAnimateWrapperPr
     rootClassName,
     children,
 }, ref) => {
+    const [isSelfDragging, setIsSelfDragging] = useState(false);
+
     const animVariants = useMemo(() => {
         if (isMobileDot) {
             return {
                 initial: { opacity: 0, scale: 0.8 },
                 animate: { opacity: 1, scale: 1 },
-                exit: { 
-                    opacity: 0, 
+                exit: {
+                    opacity: 0,
                     scale: 0.8,
                     transition: {
                         type: "spring" as const,
@@ -50,18 +55,18 @@ const TaskAnimateWrapper = React.forwardRef<HTMLDivElement, TaskAnimateWrapperPr
         }
         return {
             initial: { opacity: 0, scale: 0.85, height: 0, overflow: 'hidden' },
-            animate: { 
-                opacity: 1, 
-                scale: 1, 
+            animate: {
+                opacity: 1,
+                scale: 1,
                 height: isExpanded ? "auto" : 24,
                 transitionEnd: {
                     overflow: 'visible'
                 }
             },
-            exit: { 
-                opacity: 0, 
-                scale: 0.85, 
-                height: 0, 
+            exit: {
+                opacity: 0,
+                scale: 0.85,
+                height: 0,
                 overflow: 'hidden',
                 transition: {
                     type: "spring" as const,
@@ -74,24 +79,23 @@ const TaskAnimateWrapper = React.forwardRef<HTMLDivElement, TaskAnimateWrapperPr
         };
     }, [isMobileDot, isExpanded]);
 
+    // Outer container matches responsive visibility so hidden pills don't reserve layout space
+    const motionWrapperClass = isMobileDot
+        ? 'md:hidden inline-flex shrink-0'
+        : isExpanded
+            ? 'block w-full'
+            : 'hidden md:block w-full';
+
     return (
-        <motion.div 
+        <motion.div
             ref={ref}
-            layout="position"
-            draggable
-            onDragStart={onDragStart as any}
-            onClick={onClick}
-            onContextMenu={onContextMenu}
-            onMouseEnter={onMouseEnter}
-            onMouseMove={onMouseMove}
-            onMouseLeave={onMouseLeave}
+            layout={isSelfDragging ? false : "position"}
             initial={animVariants.initial}
             animate={animVariants.animate}
             exit={animVariants.exit}
-            whileHover={isMobileDot ? undefined : { 
-                scale: isExpanded ? 1.05 : 1.08, 
-                y: -1.5,
-                boxShadow: "0 12px 24px rgba(0,0,0,0.12)",
+            whileHover={isMobileDot || isSelfDragging ? undefined : {
+                scale: isExpanded ? 1.03 : 1.04,
+                y: -1,
                 zIndex: 50,
             }}
             transition={{
@@ -100,14 +104,14 @@ const TaskAnimateWrapper = React.forwardRef<HTMLDivElement, TaskAnimateWrapperPr
                     stiffness: 400,
                     damping: 35,
                     mass: 0.8,
-                    delay: index * 0.02, // Staggered delay for sleek entry effect
+                    delay: index * 0.02,
                 },
                 layout: {
                     type: "spring",
                     stiffness: 400,
                     damping: 35,
                     mass: 0.8,
-                    delay: 0, // Instant layout shift without delay
+                    delay: 0,
                 },
                 opacity: {
                     type: "spring",
@@ -130,10 +134,29 @@ const TaskAnimateWrapper = React.forwardRef<HTMLDivElement, TaskAnimateWrapperPr
                     mass: 0.8,
                 }
             }}
-            style={rootStyle}
-            className={rootClassName}
+            className={motionWrapperClass}
         >
-            {children}
+            <div
+                draggable
+                onDragStart={(e) => {
+                    setIsSelfDragging(true);
+                    onDragStart(e);
+                }}
+                onDragEnd={(e) => {
+                    setIsSelfDragging(false);
+                    clearCalendarDrag();
+                    onDragEnd?.(e);
+                }}
+                onClick={onClick}
+                onContextMenu={onContextMenu}
+                onMouseEnter={onMouseEnter}
+                onMouseMove={onMouseMove}
+                onMouseLeave={onMouseLeave}
+                style={rootStyle}
+                className={`${rootClassName} ${isSelfDragging ? 'opacity-50' : ''}`}
+            >
+                {children}
+            </div>
         </motion.div>
     );
 });

@@ -178,6 +178,10 @@ const CalendarView: React.FC<CalendarViewProps> = ({
   }, [viewMode, isStockOpen]);
 
   const handleDragLeave = useCallback((e: React.DragEvent) => {
+    const relatedTarget = e.relatedTarget as Node | null;
+    if (relatedTarget && e.currentTarget.contains(relatedTarget)) {
+      return;
+    }
     setDragOverDate(null);
   }, [setDragOverDate]);
 

@@ -195,7 +195,50 @@ export const calculateTaskXP = (task: any, completionDate?: Date, config: any = 
     };
 };
 
+const ONBOARDING_GRACE_EXEMPT_ACTIONS_PURE = new Set<string>([
+    'ATTENDANCE_CHECK_IN',
+    'ATTENDANCE_LATE',
+    'ATTENDANCE_EARLY_LEAVE',
+    'ATTENDANCE_UNAUTHORIZED_WFH',
+    'ATTENDANCE_UNAUTHORIZED_ONSITE',
+    'ATTENDANCE_FORGOT_CHECKOUT',
+    'ATTENDANCE_ABSENT',
+]);
+
 export const evaluateAction = (action: GameActionType, context: any, config: any = DEFAULT_GAME_CONFIG): GameActionResult => {
+    const rawResult = evaluateActionCore(action, context, config);
+
+    const grace = context?.onboardingGrace;
+    if (
+        grace?.isGracePeriod &&
+        ONBOARDING_GRACE_EXEMPT_ACTIONS_PURE.has(action)
+    ) {
+        const isLateCheckIn = action === 'ATTENDANCE_CHECK_IN' && context?.status === 'LATE';
+        const isNonCheckInPenaltyAction = action !== 'ATTENDANCE_CHECK_IN';
+
+        if (rawResult.hp < 0 || rawResult.coins < 0 || isLateCheckIn || isNonCheckInPenaltyAction) {
+            const dayNum = grace.graceDayNumber || 1;
+            const totalDays = grace.totalGraceDays || 2;
+            const graceLabel = `ยกเว้นการหัก HP ช่วงปรับตัวพนักงานใหม่ วันที่ ${dayNum}/${totalDays} 🌱`;
+            const xpPart = rawResult.xp > 0 ? `, +${rawResult.xp} XP` : '';
+            const coinsPart = rawResult.coins > 0 ? `, +${rawResult.coins} JP` : '';
+
+            return {
+                xp: Math.max(0, rawResult.xp),
+                hp: Math.max(0, rawResult.hp),
+                coins: Math.max(0, rawResult.coins),
+                message: rawResult.message
+                    ? `${rawResult.message} (${graceLabel})`
+                    : `ได้รับสิทธิ์${graceLabel}`,
+                details: `0 HP (ช่วงปรับตัว วันที่ ${dayNum}/${totalDays})${xpPart}${coinsPart}`.trim(),
+            };
+        }
+    }
+
+    return rawResult;
+};
+
+const evaluateActionCore = (action: GameActionType, context: any, config: any = DEFAULT_GAME_CONFIG): GameActionResult => {
     const cfg = config || DEFAULT_GAME_CONFIG;
     const diffXP = getConfigSection(cfg, 'DIFFICULTY_XP', DEFAULT_GAME_CONFIG.DIFFICULTY_XP);
     const penalties = getConfigSection(cfg, 'PENALTY_RATES', DEFAULT_GAME_CONFIG.PENALTY_RATES);

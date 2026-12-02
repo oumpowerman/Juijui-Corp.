@@ -13,6 +13,8 @@ import AttendanceStats from '../containers/AttendanceStats';
 import AttendanceAlerts from '../containers/AttendanceAlerts';
 import UpcomingLeaveList from './UpcomingLeaveList';
 import LeaveRequestModal from '../leave-request/LeaveRequestModal';
+import OnboardingGraceBanner from './OnboardingGraceBanner';
+import { fetchUserOnboardingGraceStatus, OnboardingGraceStatus } from '../../../lib/onboardingGrace';
 
 interface AttendanceWidgetProps {
     user: User;
@@ -23,7 +25,7 @@ const AttendanceWidget: React.FC<AttendanceWidgetProps> = ({ user, onNavigateToH
     const [searchParams, setSearchParams] = useSearchParams();
 
     // Hooks
-    const { masterOptions } = useMasterData(); 
+    const { masterOptions, annualHolidays, calendarExceptions } = useMasterData(); 
     const { submitRequest, leaveUsage, pendingUsage, requests } = useLeaveRequests(user);
 
     // UI State
@@ -32,6 +34,28 @@ const AttendanceWidget: React.FC<AttendanceWidgetProps> = ({ user, onNavigateToH
     const [linkedRemoteType, setLinkedRemoteType] = useState<'WFH' | 'ONSITE' | undefined>(undefined);
     const [isCheckInModalOpen, setIsCheckInModalOpen] = useState(false);
     const [isInstantCheckIn, setIsInstantCheckIn] = useState<boolean>(false);
+    const [graceStatus, setGraceStatus] = useState<OnboardingGraceStatus | null>(null);
+
+    // Evaluate Onboarding Grace Period status (based on Master Data WORK_CONFIG)
+    useEffect(() => {
+        let isMounted = true;
+        fetchUserOnboardingGraceStatus(user.id, new Date(), {
+            masterOptions,
+            annualHolidays,
+            calendarExceptions,
+            profile: {
+                startDate: user.startDate,
+                createdAt: user.createdAt,
+                workDays: user.workDays,
+                currentOrgId: user.currentOrgId,
+            },
+        }).then((status) => {
+            if (isMounted) setGraceStatus(status);
+        });
+        return () => {
+            isMounted = false;
+        };
+    }, [user.id, user.startDate, user.createdAt, user.workDays, user.currentOrgId, masterOptions, annualHolidays, calendarExceptions]);
 
     // Auto-trigger Check-in Modal if action=checkin or triggerCheckIn=true query param exists
     useEffect(() => {
@@ -164,6 +188,11 @@ const AttendanceWidget: React.FC<AttendanceWidgetProps> = ({ user, onNavigateToH
                 userId={user.id} 
                 onAction={onNavigateToHistory}
             />
+
+            {/* 1.5 Onboarding Grace Period Banner (New Employee 1-N Working Days) */}
+            {graceStatus?.isGracePeriod && (
+                <OnboardingGraceBanner status={graceStatus} />
+            )}
 
             {/* 2. Control Center */}
             <AttendanceControl 

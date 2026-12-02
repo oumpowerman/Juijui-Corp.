@@ -306,7 +306,11 @@ const CalendarTaskPill = React.forwardRef<HTMLDivElement, CalendarTaskPillProps>
             index={index}
             isMobileDot={isMobileDot}
             isExpanded={isExpanded}
-            onDragStart={(e) => onDragStart(e, task.id)}
+            onDragStart={(e) => {
+                setIsHovered(false);
+                setMousePos(null);
+                onDragStart(e, task.id);
+            }}
             onClick={(e) => {
                 e.stopPropagation();
                 onClick(task);

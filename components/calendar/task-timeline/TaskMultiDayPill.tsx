@@ -6,6 +6,7 @@ import { AnimatePresence } from 'framer-motion';
 import { isStockTerminalStatus } from '../../../config/status';
 import { ChevronLeft, ChevronRight, CheckCircle2, Clock, AlertCircle, Repeat, Calendar as CalendarIcon } from 'lucide-react';
 import TaskPillTooltip from '../TaskPillTooltip';
+import { clearCalendarDrag } from '../../../utils/calendarDragStore';
 
 export interface TaskTimelineSegment {
     task: Task;
@@ -224,7 +225,12 @@ const TaskMultiDayPill: React.FC<TaskMultiDayPillProps> = ({
                 cursor-pointer transition-all duration-150 select-none ${isHovered ? 'z-50 shadow-lg brightness-[1.03]' : 'hover:z-30 hover:shadow-md hover:brightness-[1.03]'} active:scale-[0.99]
             `}
             draggable
-            onDragStart={(e) => onDragStart(e, task.id)}
+            onDragStart={(e) => {
+                setIsHovered(false);
+                setMousePos(null);
+                onDragStart(e, task.id);
+            }}
+            onDragEnd={() => clearCalendarDrag()}
             onClick={(e) => {
                 e.stopPropagation();
                 onClick(task);
@@ -273,7 +279,8 @@ const TaskMultiDayPill: React.FC<TaskMultiDayPillProps> = ({
                             src={primaryAssignee.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=64&h=64&fit=crop&crop=faces'}
                             alt={primaryAssignee.name}
                             title={primaryAssignee.name}
-                            className={`w-4 h-4 rounded-full border border-white object-cover ring-1 ${userTheme.avatarRing} shadow-2xs shrink-0`}
+                            draggable={false}
+                            className={`w-4 h-4 rounded-full border border-white object-cover ring-1 ${userTheme.avatarRing} shadow-2xs shrink-0 pointer-events-none`}
                             referrerPolicy="no-referrer"
                         />
                         {(span >= 2 || isExpanded) && (
@@ -324,7 +331,8 @@ const TaskMultiDayPill: React.FC<TaskMultiDayPillProps> = ({
                                 src={user.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=64&h=64&fit=crop&crop=faces'}
                                 alt={user.name}
                                 title={user.name}
-                                className="w-3.5 h-3.5 rounded-full border border-white object-cover shadow-2xs"
+                                draggable={false}
+                                className="w-3.5 h-3.5 rounded-full border border-white object-cover shadow-2xs pointer-events-none"
                                 referrerPolicy="no-referrer"
                             />
                         ))}

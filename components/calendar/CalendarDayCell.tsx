@@ -85,7 +85,7 @@ const CalendarDayCell: React.FC<CalendarDayCellProps> = ({
     // Dynamic classes based on state
     // Added: Weekend Grey Background logic
     const bgClass = isDragOver 
-        ? 'bg-indigo-100 ring-inset ring-2 ring-indigo-400 scale-[0.98] rounded-lg z-10 shadow-lg' 
+        ? 'bg-indigo-100/80 ring-inset ring-2 ring-indigo-400 rounded-lg z-10 shadow-md' 
         : highlightStyle 
             ? `${highlightStyle} bg-opacity-30 border-opacity-40` // Applied Highlight
             : isTodayDate 
@@ -122,7 +122,7 @@ const CalendarDayCell: React.FC<CalendarDayCellProps> = ({
             onDragLeave={onDragLeave}
             onDrop={(e) => onDrop(e, day)}
             className={`
-                relative flex flex-col group transition-all cursor-pointer select-none hover:z-50 h-full min-h-0
+                relative flex flex-col group transition-colors cursor-pointer select-none hover:z-50 h-full min-h-0
                 ${isExpanded ? 'p-1.5 md:p-3' : 'p-1 md:p-2'}
                 ${bgClass}
             `}

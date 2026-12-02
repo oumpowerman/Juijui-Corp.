@@ -5,6 +5,7 @@ import TimePickerModal from '../../../../ui/TimePickerModal';
 import ServerAddonsSection from './ServerAddonsSection';
 import MultipleShiftsCard from './MultipleShiftsCard';
 import AttendanceRaceCard from './addons/AttendanceRaceCard';
+import OnboardingGraceCard from './OnboardingGraceCard';
 
 export interface WorkTimeConfig {
     start: string;
@@ -49,6 +50,8 @@ export interface WorkTimeConfig {
     lateStage3Max?: string;
     lateStage4BaseHp?: string;
     lateHpPerMinute?: string;
+    onboardingGraceEnabled?: string;
+    onboardingGraceDays?: string;
 }
 
 interface WorkTimeCardProps {
@@ -380,6 +383,9 @@ const WorkTimeCard: React.FC<WorkTimeCardProps> = ({
                     )}
                 </AnimatePresence>
             </div>
+
+            {/* Onboarding Grace Period Configuration (New Employee Exemption) */}
+            <OnboardingGraceCard tempTimeConfig={tempTimeConfig} setTempTimeConfig={setTempTimeConfig} />
 
             {/* Weekly Attendance Race (Gamification) */}
             <AttendanceRaceCard tempTimeConfig={tempTimeConfig} setTempTimeConfig={setTempTimeConfig} />

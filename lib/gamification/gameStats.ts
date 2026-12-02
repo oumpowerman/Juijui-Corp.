@@ -2,6 +2,10 @@ import { supabase } from '../supabase';
 import { calculateLevel } from '../gameLogic';
 import { GameActionType, GameConfig } from '../../types';
 import { evaluateAction } from '../gameLogic';
+import {
+    fetchUserOnboardingGraceStatus,
+    ONBOARDING_GRACE_EXEMPT_ACTIONS,
+} from '../onboardingGrace';
 
 /**
  * 📊 useGameStats (The Core Stats Manager)
@@ -23,6 +27,19 @@ export const updateGameStats = async (
             if (options) {
                 context.masterOptions = options;
             }
+        }
+
+        // Auto-evaluate Onboarding Grace Period for attendance penalty actions
+        if (
+            context.onboardingGrace === undefined &&
+            ONBOARDING_GRACE_EXEMPT_ACTIONS.has(action)
+        ) {
+            const targetDate = context.date ? new Date(context.date) : new Date();
+            context.onboardingGrace = await fetchUserOnboardingGraceStatus(
+                userId,
+                isNaN(targetDate.getTime()) ? new Date() : targetDate,
+                { masterOptions: context.masterOptions }
+            );
         }
 
         // 1. 📐 Rule Engine: คำนวณหาค่า XP/HP ที่ควรได้

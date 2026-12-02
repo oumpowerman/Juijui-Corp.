@@ -16,9 +16,10 @@ import {
     timeToMinutes 
 } from '../../utils/shiftCalculator';
 import { fetchOrgAdminIds, insertAndDispatchNotifications } from '../../utils/pushDispatcher';
+import { fetchUserOnboardingGraceStatus } from '../../lib/onboardingGrace';
 
 export const useAttendanceActions = (userId: string) => {
-    const { masterOptions } = useMasterData();
+    const { masterOptions, annualHolidays, calendarExceptions } = useMasterData();
     const [isActionLoading, setIsActionLoading] = useState(false);
     const { showToast } = useToast();
     const { processAction } = useGamification();
@@ -332,7 +333,29 @@ export const useAttendanceActions = (userId: string) => {
                 }
             }
 
-            showToast(isLate && !finalIsAppeal ? 'เข้างานสายนะวันนี้! 🐢' : 'สวัสดีตอนเช้าครับ! ☀️', (isLate && !finalIsAppeal) ? 'warning' : 'success');
+            const onboardingGrace = await fetchUserOnboardingGraceStatus(userId, now, {
+                masterOptions,
+                annualHolidays,
+                calendarExceptions,
+            });
+            const isGrace = onboardingGrace.isGracePeriod;
+            const graceTag = isGrace
+                ? ` (วันที่ ${onboardingGrace.graceDayNumber}/${onboardingGrace.totalGraceDays})`
+                : '';
+
+            if (isLate && !finalIsAppeal) {
+                showToast(
+                    isGrace
+                        ? `เข้างานสายในช่วงปรับตัว${graceTag} — ระบบยกเว้นการหัก HP ให้นะครับ 🌱`
+                        : 'เข้างานสายนะวันนี้! 🐢',
+                    isGrace ? 'info' : 'warning'
+                );
+            } else {
+                showToast(
+                    isGrace ? `สวัสดีวันทำงานช่วงปรับตัว${graceTag} ครับ! 🌱` : 'สวัสดีตอนเช้าครับ! ☀️',
+                    'success'
+                );
+            }
             await supabase.from('profiles').update({ work_status: 'ONLINE' }).eq('id', userId);
             
             const lateMinutes = matchedShift ? matchedShift.lateMinutes : getLateMinutes(now, effectiveStartTime, buffer);
@@ -342,19 +365,23 @@ export const useAttendanceActions = (userId: string) => {
                 date: now,
                 time: format(now, 'HH:mm'),
                 lateMinutes: lateMinutes,
-                isLate: isLate
+                isLate: isLate,
+                masterOptions,
+                onboardingGrace,
             });
 
             // Handle Unauthorized WFH / Onsite Penalty
             if (workType === 'WFH' && !isApprovedWFH) {
                 await processAction(userId, 'ATTENDANCE_UNAUTHORIZED_WFH', {
                     date: now,
-                    workType: 'WFH'
+                    workType: 'WFH',
+                    onboardingGrace,
                 });
             } else if (workType === 'SITE' && isProvisionalOnsite) {
                 await processAction(userId, 'ATTENDANCE_UNAUTHORIZED_ONSITE', {
                     date: now,
-                    workType: 'SITE'
+                    workType: 'SITE',
+                    onboardingGrace,
                 });
             }
 
@@ -619,6 +646,16 @@ export const useAttendanceActions = (userId: string) => {
             
             await supabase.from('profiles').update({ work_status: 'BUSY' }).eq('id', userId);
 
+            const onboardingGrace = await fetchUserOnboardingGraceStatus(userId, now, {
+                masterOptions,
+                annualHolidays,
+                calendarExceptions,
+            });
+            const isGrace = onboardingGrace.isGracePeriod;
+            const graceTag = isGrace
+                ? ` (วันที่ ${onboardingGrace.graceDayNumber}/${onboardingGrace.totalGraceDays})`
+                : '';
+
             if (calcResult.status === 'COMPLETED' || isProvisionalCheckout) {
                 showToast(isProvisionalCheckout ? 'ส่งคำขอตอกบัตรออกงานแล้ว รอแอดมินตรวจสอบนะครับ ⏳' : 'เลิกงานแล้ว พักผ่อนเยอะๆ นะครับ 💤', 'success');
                 await processAction(userId, 'ATTENDANCE_CHECK_OUT', {
@@ -626,17 +663,29 @@ export const useAttendanceActions = (userId: string) => {
                     date: now 
                 });
             } else if (isProvisionalHalfDay) {
-                showToast('บันทึกออกงานแบบหักคะแนนชั่วคราวแล้ว เมื่อใบลาได้รับการอนุมัติระบบจะคืนคะแนนให้อัตโนมัติ 🛡️', 'warning');
+                showToast(
+                    isGrace
+                        ? `บันทึกออกงานช่วงปรับตัว${graceTag} แล้ว — ระบบยกเว้นการหัก HP ให้นะครับ 🌱`
+                        : 'บันทึกออกงานแบบหักคะแนนชั่วคราวแล้ว เมื่อใบลาได้รับการอนุมัติระบบจะคืนคะแนนให้อัตโนมัติ 🛡️',
+                    isGrace ? 'info' : 'warning'
+                );
                 await processAction(userId, 'ATTENDANCE_EARLY_LEAVE', {
                     missingMinutes: Math.round(calcResult.missingMinutes),
                     date: now,
-                    isProvisionalHalfDay: true
+                    isProvisionalHalfDay: true,
+                    onboardingGrace,
                 });
             } else {
-                showToast(`กลับก่อนเวลา! (ขาด ${calcResult.missingMinutes.toFixed(0)} นาที)`, 'warning');
+                showToast(
+                    isGrace
+                        ? `ออกงานก่อนเวลาช่วงปรับตัว${graceTag} — ระบบยกเว้นการหัก HP ให้นะครับ 🌱`
+                        : `กลับก่อนเวลา! (ขาด ${calcResult.missingMinutes.toFixed(0)} นาที)`,
+                    isGrace ? 'info' : 'warning'
+                );
                 await processAction(userId, 'ATTENDANCE_EARLY_LEAVE', {
                     missingMinutes: Math.round(calcResult.missingMinutes),
-                    date: now 
+                    date: now,
+                    onboardingGrace,
                 });
             }
 

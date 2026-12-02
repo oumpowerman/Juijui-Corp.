@@ -480,8 +480,14 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
             }
 
             try {
-                const { error } = await (supabase.from(table) as any).update(dbPayload).eq('id', task.id);
+                const { data: updatedRows, error } = await (supabase.from(table) as any)
+                    .update(dbPayload)
+                    .eq('id', task.id)
+                    .select('id');
                 if (error) throw error;
+                if (!updatedRows || updatedRows.length === 0) {
+                    throw new Error('ไม่มีสิทธิ์แก้ไขรายการนี้ หรือพื้นที่ทำงานไม่ตรงกัน กรุณารีเฟรชหน้าจอแล้วลองใหม่');
+                }
                 
                 const { data: { user } } = await supabase.auth.getUser();
 

@@ -76,6 +76,8 @@ const AttendanceRulesView: React.FC<AttendanceRulesViewProps> = ({
         lateStage3Max: '60',
         lateStage4BaseHp: '300',
         lateHpPerMinute: '1',
+        onboardingGraceEnabled: 'true',
+        onboardingGraceDays: '2',
     });
     const [isStartTimeOpen, setIsStartTimeOpen] = useState(false);
     const [isEndTimeOpen, setIsEndTimeOpen] = useState(false);
@@ -132,8 +134,10 @@ const AttendanceRulesView: React.FC<AttendanceRulesViewProps> = ({
         const lateStage3MaxOpt = masterOptions.find(o => o.type === 'WORK_CONFIG' && o.key === 'LATE_STAGE3_MAX');
         const lateStage4BaseHpOpt = masterOptions.find(o => o.type === 'WORK_CONFIG' && o.key === 'LATE_STAGE4_BASE_HP');
         const lateHpPerMinuteOpt = masterOptions.find(o => o.type === 'WORK_CONFIG' && o.key === 'LATE_HP_PER_MINUTE');
+        const onboardingGraceEnabledOpt = masterOptions.find(o => o.type === 'WORK_CONFIG' && o.key === 'ONBOARDING_GRACE_ENABLED');
+        const onboardingGraceDaysOpt = masterOptions.find(o => o.type === 'WORK_CONFIG' && o.key === 'ONBOARDING_GRACE_DAYS');
         
-        if (startOpt || endOpt || bufferOpt || minHoursOpt || otThresholdOpt || checkoutPenaltyTimeOpt || dailySummaryDelayHoursOpt || dailySummaryTimeOpt || lineSummaryDestinationOpt || enableRaceOpt || lateAlertModeOpt || lateAlertOffsetOpt || shiftsEnabledOpt || shiftsListOpt || lineApprovalModeOpt || lineHeaderTitleOpt || lateAlertTargetRolesOpt || checkoutPenaltyTargetRolesOpt || checkoutAlertEnabledOpt || checkoutAlertModeOpt || checkoutAlertOffsetOpt || checkoutAlertTargetRolesOpt || adminAbsentPenaltyEnabledOpt || absentPenaltyEnabledOpt || absentPenaltyTimeOpt || absentPenaltyTargetRolesOpt || forgotCheckInLimitHoursOpt || lineSubmissionAlertModeOpt || monthlySummaryTimeOpt || monthlySummaryDayOpt || monthlySummaryModeOpt || monthlySummaryFebDayOpt || monthlyOTSummaryTimeOpt || monthlyOTSummaryDayOpt || monthlyOTSummaryModeOpt || lateEntryStrictEndTimeOpt || enableFourStageLateOpt || lateStage1MaxOpt || lateStage2MaxOpt || lateStage3MaxOpt || lateStage4BaseHpOpt || lateHpPerMinuteOpt) {
+        if (startOpt || endOpt || bufferOpt || minHoursOpt || otThresholdOpt || checkoutPenaltyTimeOpt || dailySummaryDelayHoursOpt || dailySummaryTimeOpt || lineSummaryDestinationOpt || enableRaceOpt || lateAlertModeOpt || lateAlertOffsetOpt || shiftsEnabledOpt || shiftsListOpt || lineApprovalModeOpt || lineHeaderTitleOpt || lateAlertTargetRolesOpt || checkoutPenaltyTargetRolesOpt || checkoutAlertEnabledOpt || checkoutAlertModeOpt || checkoutAlertOffsetOpt || checkoutAlertTargetRolesOpt || adminAbsentPenaltyEnabledOpt || absentPenaltyEnabledOpt || absentPenaltyTimeOpt || absentPenaltyTargetRolesOpt || forgotCheckInLimitHoursOpt || lineSubmissionAlertModeOpt || monthlySummaryTimeOpt || monthlySummaryDayOpt || monthlySummaryModeOpt || monthlySummaryFebDayOpt || monthlyOTSummaryTimeOpt || monthlyOTSummaryDayOpt || monthlyOTSummaryModeOpt || lateEntryStrictEndTimeOpt || enableFourStageLateOpt || lateStage1MaxOpt || lateStage2MaxOpt || lateStage3MaxOpt || lateStage4BaseHpOpt || lateHpPerMinuteOpt || onboardingGraceEnabledOpt || onboardingGraceDaysOpt) {
             setTempTimeConfig({
                 start: startOpt?.label || '10:00',
                 end: endOpt?.label || '19:00',
@@ -177,6 +181,8 @@ const AttendanceRulesView: React.FC<AttendanceRulesViewProps> = ({
                 lateStage3Max: lateStage3MaxOpt?.label || '60',
                 lateStage4BaseHp: lateStage4BaseHpOpt?.label || '300',
                 lateHpPerMinute: lateHpPerMinuteOpt?.label || '1',
+                onboardingGraceEnabled: onboardingGraceEnabledOpt?.label || 'true',
+                onboardingGraceDays: onboardingGraceDaysOpt?.label || '2',
             });
         }
 
@@ -257,6 +263,8 @@ const AttendanceRulesView: React.FC<AttendanceRulesViewProps> = ({
         prepareUpdateOrInsert('LATE_STAGE3_MAX', tempTimeConfig.lateStage3Max || '60');
         prepareUpdateOrInsert('LATE_STAGE4_BASE_HP', tempTimeConfig.lateStage4BaseHp || '300');
         prepareUpdateOrInsert('LATE_HP_PER_MINUTE', tempTimeConfig.lateHpPerMinute || '1');
+        prepareUpdateOrInsert('ONBOARDING_GRACE_ENABLED', tempTimeConfig.onboardingGraceEnabled ?? 'true');
+        prepareUpdateOrInsert('ONBOARDING_GRACE_DAYS', tempTimeConfig.onboardingGraceDays || '2');
         
         if (optionsToSave.length > 0) {
             if (saveMasterOptionsBulk) {

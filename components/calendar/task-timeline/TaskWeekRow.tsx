@@ -6,6 +6,7 @@ import {
 import { Task, ChipConfig, CalendarHighlight, MasterOption, Channel, User } from '../../../types';
 import TaskMultiDayPill, { TaskTimelineSegment } from './TaskMultiDayPill';
 import { PlusCircle } from 'lucide-react';
+import { useIsCalendarDragging } from '../../../utils/calendarDragStore';
 
 interface TaskWeekRowProps {
     weekDays: Date[];
@@ -54,6 +55,7 @@ const TaskWeekRow: React.FC<TaskWeekRowProps> = ({
     onTaskClick,
     onTaskContextMenu
 }) => {
+    const isCalendarDragging = useIsCalendarDragging();
     const weekStart = useMemo(() => startOfDay(weekDays[0]), [weekDays]);
     const weekEnd = useMemo(() => endOfDay(weekDays[6]), [weekDays]);
 
@@ -219,7 +221,7 @@ const TaskWeekRow: React.FC<TaskWeekRowProps> = ({
                             onDragLeave={onDragLeave}
                             onDrop={(e) => onDrop(e, day)}
                             className={`
-                                relative flex flex-col justify-between p-1.5 md:p-2 cursor-pointer select-none transition-all
+                                relative flex flex-col justify-between p-1.5 md:p-2 cursor-pointer select-none transition-colors
                                 ${bgClass}
                             `}
                         >
@@ -272,7 +274,7 @@ const TaskWeekRow: React.FC<TaskWeekRowProps> = ({
                 {visibleSegments.map((segment) => (
                     <div 
                         key={`${segment.task.id}-${segment.startCol}-${segment.slotIndex}`}
-                        className="pointer-events-auto h-full relative group/segment hover:z-50"
+                        className={`${isCalendarDragging ? 'pointer-events-none' : 'pointer-events-auto'} h-full relative group/segment hover:z-50`}
                         style={{
                             gridColumn: `${segment.startCol + 1} / span ${segment.span}`,
                             gridRow: `${segment.slotIndex + 1}`,
@@ -313,7 +315,7 @@ const TaskWeekRow: React.FC<TaskWeekRowProps> = ({
                         const dayTasks = getTasksForDay(day);
 
                         return (
-                            <div key={colIndex} className="flex items-center justify-start pointer-events-auto px-1">
+                            <div key={colIndex} className={`flex items-center justify-start px-1 ${isCalendarDragging ? 'pointer-events-none' : 'pointer-events-auto'}`}>
                                 <button
                                     onClick={(e) => {
                                         e.stopPropagation();

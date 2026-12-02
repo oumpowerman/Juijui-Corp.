@@ -126,12 +126,22 @@ export function useOrganizationMembersDomain({
                 .eq('id', memberId);
             if (error) throw error;
 
-            // Auto-unlock the approved user's profile (is_approved = true), set current_org_id, and optionally assign sub-company
+            // Auto-unlock the approved user's profile (is_approved = true), set current_org_id, refresh start_date if pending, and optionally assign sub-company
             if (targetMember?.userId) {
+                const nowIso = new Date().toISOString();
+                const { data: existingProf } = await supabase
+                    .from('profiles')
+                    .select('is_approved, start_date')
+                    .eq('id', targetMember.userId)
+                    .maybeSingle();
+
                 const profileUpdates: Record<string, any> = {
                     is_approved: true,
                     current_org_id: currentOrg.id
                 };
+                if (!existingProf?.is_approved && (!existingProf?.start_date || new Date(existingProf.start_date) < new Date())) {
+                    profileUpdates.start_date = nowIso;
+                }
                 if (assignedCompanyId) {
                     profileUpdates.company_id = assignedCompanyId;
                 }

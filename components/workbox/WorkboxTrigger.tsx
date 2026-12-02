@@ -3,6 +3,7 @@ import { Inbox } from 'lucide-react';
 import { motion, useMotionValue, useTransform } from 'framer-motion';
 import { useWorkboxContext } from '../../context/WorkboxContext';
 import { BRAND_CONFIG } from '../../config/brand';
+import { resolveCalendarDragPayload, clearCalendarDrag } from '../../utils/calendarDragStore';
 
 interface WorkboxTriggerProps {
     onClick: () => void;
@@ -35,17 +36,14 @@ const WorkboxTrigger: React.FC<WorkboxTriggerProps> = ({ onClick, itemCount, onD
     const handleDrop = (e: React.DragEvent) => {
         e.preventDefault();
         setIsOver(false);
-        try {
-            const data = JSON.parse(e.dataTransfer.getData('application/json'));
-            if (onDrop) {
-                onDrop(data);
-                // Visual feedback for success
-                const btn = e.currentTarget as HTMLElement;
-                btn.classList.add('animate-bounce');
-                setTimeout(() => btn.classList.remove('animate-bounce'), 1000);
-            }
-        } catch (err) {
-            console.error('Failed to parse drop data:', err);
+        const { workboxData } = resolveCalendarDragPayload(e);
+        clearCalendarDrag();
+        if (workboxData && onDrop) {
+            onDrop(workboxData);
+            // Visual feedback for success
+            const btn = e.currentTarget as HTMLElement;
+            btn.classList.add('animate-bounce');
+            setTimeout(() => btn.classList.remove('animate-bounce'), 1000);
         }
     };
 

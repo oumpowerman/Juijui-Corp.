@@ -788,9 +788,26 @@ export const UserSessionProvider: React.FC<{ sessionUser: any, children: React.R
 
     const approveMember = async (userId: string) => {
         try {
-            const { error } = await supabase.from('profiles').update({ is_approved: true }).eq('id', userId);
+            const now = new Date();
+            const existingUser = allUsers.find(u => u.id === userId);
+            const shouldRefreshStartDate =
+                !existingUser?.isApproved &&
+                (!existingUser?.startDate || new Date(existingUser.startDate) < now);
+
+            const updates: Record<string, any> = { is_approved: true };
+            if (shouldRefreshStartDate) {
+                updates.start_date = now.toISOString();
+            }
+
+            const { error } = await supabase.from('profiles').update(updates).eq('id', userId);
             if (error) throw error;
-            setAllUsers(prev => prev.map(u => u.id === userId ? { ...u, isApproved: true } : u));
+            setAllUsers(prev =>
+                prev.map(u =>
+                    u.id === userId
+                        ? { ...u, isApproved: true, ...(shouldRefreshStartDate ? { startDate: now } : {}) }
+                        : u
+                )
+            );
             showToast('อนุมัติสมาชิกเรียบร้อย! 🎉', 'success');
         } catch (err: any) {
             showToast('อนุมัติไม่สำเร็จ: ' + err.message, 'error');

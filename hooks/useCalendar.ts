@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import { getActiveOrgIdSync } from '../lib/tenantStorage';
 import { useToast } from '../context/ToastContext';
 import { Task, ChipConfig, FilterType } from '../types';
+import { startCalendarDrag, resolveCalendarDragPayload, clearCalendarDrag } from '../utils/calendarDragStore';
 
 interface UseCalendarProps {
     tasks: Task[];
@@ -521,6 +522,7 @@ export const useCalendar = ({ tasks, userId, onMoveTask, onDuplicateTask }: UseC
         const handleGlobalDragEnd = () => {
             setDragOverDate(null);
             isAltDraggingRef.current = false;
+            clearCalendarDrag();
         };
         window.addEventListener('dragend', handleGlobalDragEnd);
         return () => {
@@ -530,27 +532,33 @@ export const useCalendar = ({ tasks, userId, onMoveTask, onDuplicateTask }: UseC
 
     // Memoize Drag Handlers
     const handleDragStart = useCallback((e: React.DragEvent, taskId: string) => {
-        e.dataTransfer.setData("taskId", taskId);
-        e.dataTransfer.effectAllowed = "copyMove";
         isAltDraggingRef.current = e.altKey;
 
-        // Set JSON data for Workbox
         const task = tasks.find(t => t.id === taskId);
-        if (task) {
-            const dragData = {
+        const workboxData = task
+            ? {
                 title: task.title,
-                type: task.type, // 'CONTENT' or 'TASK'
-                content_id: task.id
-            };
-            e.dataTransfer.setData('application/json', JSON.stringify(dragData));
-            e.dataTransfer.setData('taskData', JSON.stringify(task));
-        }
+                type: task.type,
+                content_id: task.id,
+            }
+            : undefined;
+
+        startCalendarDrag(e, {
+            taskId,
+            source: 'CALENDAR',
+            task,
+            workboxData,
+        });
     }, [tasks]);
 
     const handleDragOver = useCallback((e: React.DragEvent, day: Date) => {
-        e.preventDefault(); 
+        e.preventDefault();
         isAltDraggingRef.current = e.altKey;
-        e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
+        try {
+            e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
+        } catch {
+            // Ignore browser restrictions on dropEffect
+        }
         // Optimized: Only update state if date actually changes
         setDragOverDate(prev => (!prev || !isSameDay(day, prev)) ? day : prev);
     }, []);
@@ -561,58 +569,104 @@ export const useCalendar = ({ tasks, userId, onMoveTask, onDuplicateTask }: UseC
         setDragOverDate(null);
         const isAltDuplicate = e.altKey || isAltDraggingRef.current;
         isAltDraggingRef.current = false;
-        
-        const taskId = e.dataTransfer.getData("taskId");
+
+        const { taskId, task: fallbackTask } = resolveCalendarDragPayload(e);
+        clearCalendarDrag();
         if (!taskId) return;
 
-        let taskToMove = tasks.find(t => t.id === taskId);
-        if (!taskToMove) {
-            const taskDataStr = e.dataTransfer.getData("taskData");
-            if (taskDataStr) {
-                try {
-                    const parsed = JSON.parse(taskDataStr);
-                    if (parsed.startDate) parsed.startDate = new Date(parsed.startDate);
-                    if (parsed.endDate) parsed.endDate = new Date(parsed.endDate);
-                    if (parsed.shootDate) parsed.shootDate = new Date(parsed.shootDate);
-                    if (parsed.createdAt) parsed.createdAt = new Date(parsed.createdAt);
-                    if (parsed.updatedAt) parsed.updatedAt = new Date(parsed.updatedAt);
-                    taskToMove = parsed;
-                } catch (err) {
-                    console.error("Failed to parse dragged task data:", err);
-                }
-            }
-        }
-        
-        if (taskToMove && taskToMove.id) {
-            const origStart = taskToMove.startDate instanceof Date
-                ? taskToMove.startDate
-                : new Date(taskToMove.startDate || taskToMove.endDate);
-            const origEnd = taskToMove.endDate instanceof Date
-                ? taskToMove.endDate
-                : new Date(taskToMove.endDate || taskToMove.startDate);
+        const taskToMove = tasks.find(t => t.id === taskId) || fallbackTask;
+        if (!taskToMove || !taskToMove.id) return;
+
+        const origStart = taskToMove.startDate instanceof Date
+            ? taskToMove.startDate
+            : new Date(taskToMove.startDate || taskToMove.endDate || targetDate);
+        const origEnd = taskToMove.endDate instanceof Date
+            ? taskToMove.endDate
+            : new Date(taskToMove.endDate || taskToMove.startDate || targetDate);
+
+        const isContent = taskToMove.type === 'CONTENT';
+        const isMonthlyRoutinePlan =
+            taskToMove.type === 'PLAN' &&
+            (Boolean(taskToMove.isMonthlyRecurring) || taskToMove.recurrence === 'MONTHLY');
+
+        let newStartDate: Date;
+        let newEndDate: Date;
+        let routineFields: Partial<Task> = {};
+        let isDifferentDate = false;
+
+        if (isContent) {
+            // CONTENT items are always single-day on their scheduled release/due date
+            newStartDate = new Date(targetDate);
+            newEndDate = new Date(targetDate);
+            isDifferentDate = !isSameDay(origStart, newStartDate) || !isSameDay(origEnd, newEndDate);
+        } else if (isMonthlyRoutinePlan) {
+            // Monthly recurring PLAN: preserve day-of-month span and update routineStartDay / routineEndDay
+            const origRoutineStart =
+                taskToMove.routineStartDay !== undefined ? taskToMove.routineStartDay : origStart.getDate();
+            const origRoutineEnd =
+                taskToMove.routineEndDay !== undefined ? taskToMove.routineEndDay : origEnd.getDate();
+            const spanDays =
+                origRoutineEnd >= origRoutineStart
+                    ? origRoutineEnd - origRoutineStart
+                    : Math.max(0, differenceInCalendarDays(origEnd, origStart));
+
+            const newRoutineStartDay = targetDate.getDate();
+            const newRoutineEndDay = Math.min(31, newRoutineStartDay + spanDays);
+            const lastDayInTargetMonth = new Date(targetDate.getFullYear(), targetDate.getMonth() + 1, 0).getDate();
+
+            newStartDate = new Date(
+                targetDate.getFullYear(),
+                targetDate.getMonth(),
+                Math.min(newRoutineStartDay, lastDayInTargetMonth),
+                0,
+                0,
+                0
+            );
+            newEndDate = new Date(
+                targetDate.getFullYear(),
+                targetDate.getMonth(),
+                Math.min(newRoutineEndDay, lastDayInTargetMonth),
+                23,
+                59,
+                59,
+                999
+            );
+
+            routineFields = {
+                routineStartDay: newRoutineStartDay,
+                routineEndDay: newRoutineEndDay,
+            };
+
+            isDifferentDate =
+                origRoutineStart !== newRoutineStartDay ||
+                origRoutineEnd !== newRoutineEndDay ||
+                !isSameDay(origStart, newStartDate) ||
+                !isSameDay(origEnd, newEndDate);
+        } else {
+            // Standard TASK or one-time PLAN: preserve multi-day duration
             const durationDays = Math.max(0, differenceInCalendarDays(origEnd, origStart));
-            const newStartDate = targetDate;
-            const newEndDate = durationDays > 0 ? addDays(targetDate, durationDays) : targetDate;
+            newStartDate = new Date(targetDate);
+            newEndDate = durationDays > 0 ? addDays(targetDate, durationDays) : new Date(targetDate);
+            isDifferentDate = !isSameDay(origStart, newStartDate) || !isSameDay(origEnd, newEndDate);
+        }
 
-            // 1. ALT + DRAG: Trigger Quick Duplicate Modal (supports same day or different day, excludes PLAN)
-            if (isAltDuplicate && onDuplicateTask && taskToMove.type !== 'PLAN') {
-                onDuplicateTask(taskToMove, newStartDate, newEndDate);
-                return;
-            }
+        // 1. ALT + DRAG: Trigger Quick Duplicate Modal (supports same day or different day, excludes PLAN)
+        if (isAltDuplicate && onDuplicateTask && taskToMove.type !== 'PLAN') {
+            onDuplicateTask(taskToMove, newStartDate, newEndDate);
+            return;
+        }
 
-            // 2. STANDARD DRAG: Move task if date changed or was unscheduled (Stock)
-            const isDifferentDate = !isSameDay(origStart, targetDate) || !isSameDay(origEnd, newEndDate);
-            const wasUnscheduled = taskToMove.isUnscheduled;
-
-            if (isDifferentDate || wasUnscheduled) {
-                const updatedTask = { 
-                    ...taskToMove, 
-                    startDate: newStartDate, 
-                    endDate: newEndDate,
-                    isUnscheduled: false // IMPORTANT: Always schedule it upon drop
-                };
-                onMoveTask(updatedTask);
-            }
+        // 2. STANDARD DRAG: Move task if date changed or was unscheduled (Stock)
+        const wasUnscheduled = taskToMove.isUnscheduled;
+        if (isDifferentDate || wasUnscheduled) {
+            const updatedTask: Task = {
+                ...taskToMove,
+                ...routineFields,
+                startDate: newStartDate,
+                endDate: newEndDate,
+                isUnscheduled: false, // IMPORTANT: Always schedule it upon drop
+            };
+            onMoveTask(updatedTask);
         }
     }, [tasks, onMoveTask, onDuplicateTask]);
 

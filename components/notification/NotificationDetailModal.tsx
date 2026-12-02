@@ -16,7 +16,7 @@ interface NotificationDetailModalProps {
     onClose: () => void;
     onMarkRead: (id: string) => void;
     onNavigate: (view: ViewMode, queryParams?: Record<string, string>) => void;
-    onOpenTask: (task: Task) => void;
+    onOpenTask: (task: Task, currentViewMode?: string) => void;
     onOpenReview?: (taskId: string) => void;
 }
 
@@ -172,10 +172,17 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
             const meetingId = notification.relatedId || notification.related_id || notification.metadata?.meetingId || '';
             onNavigate('MEETINGS', meetingId ? { meetingId } : undefined);
         } else if (actionLink === 'ContentStock' || actionLink === 'STOCK') {
-            onNavigate('ContentStock', rawId ? { openTaskId: rawId } : undefined);
+            const isReviseNotif = Boolean(
+                notification.metadata?.isRevisionAlert ||
+                notification.metadata?.action === 'REVISE' ||
+                notification.metadata?.taskTab === 'HISTORY' ||
+                (notification.type === 'REVIEW' && (notification.title.includes('ส่งแก้') || notification.title.includes('ตีกลับ')))
+            );
+            const targetTab = notification.metadata?.taskTab || (isReviseNotif ? 'HISTORY' : undefined);
+            onNavigate('ContentStock', rawId ? (targetTab ? { openTaskId: rawId, taskTab: targetTab } : { openTaskId: rawId }) : undefined);
             if (rawId) {
                 const task = tasks.find(t => t.id === rawId);
-                if (task) onOpenTask(task);
+                if (task) onOpenTask(task, targetTab);
             }
         } else if (actionLink === 'QUALITY_GATE') {
             onNavigate('QUALITY_GATE', rawId ? { reviewTaskId: rawId } : undefined);
@@ -183,13 +190,31 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
                 onOpenReview(rawId);
             }
         } else if (actionLink === 'ADMIN_DASHBOARD' || actionLink === 'DASHBOARD') {
-            onNavigate('DASHBOARD', rawId ? { openTaskId: rawId } : undefined);
+            const isReviseNotif = Boolean(
+                notification.metadata?.isRevisionAlert ||
+                notification.metadata?.action === 'REVISE' ||
+                notification.metadata?.taskTab === 'HISTORY' ||
+                (notification.type === 'REVIEW' && (notification.title.includes('ส่งแก้') || notification.title.includes('ตีกลับ')))
+            );
+            const targetTab = notification.metadata?.taskTab || (isReviseNotif ? 'HISTORY' : undefined);
+            onNavigate('DASHBOARD', rawId ? (targetTab ? { openTaskId: rawId, taskTab: targetTab } : { openTaskId: rawId }) : undefined);
+            if (rawId) {
+                const task = tasks.find(t => t.id === rawId);
+                if (task) onOpenTask(task, targetTab);
+            }
         } else if (rawId) {
+            const isReviseNotif = Boolean(
+                notification.metadata?.isRevisionAlert ||
+                notification.metadata?.action === 'REVISE' ||
+                notification.metadata?.taskTab === 'HISTORY' ||
+                (notification.type === 'REVIEW' && (notification.title.includes('ส่งแก้') || notification.title.includes('ตีกลับ')))
+            );
+            const targetTab = notification.metadata?.taskTab || (isReviseNotif ? 'HISTORY' : undefined);
             const task = tasks.find(t => t.id === rawId);
             if (task) {
-                onOpenTask(task);
+                onOpenTask(task, targetTab);
             } else {
-                onNavigate('CALENDAR', { openTaskId: rawId });
+                onNavigate('CALENDAR', targetTab ? { openTaskId: rawId, taskTab: targetTab } : { openTaskId: rawId });
             }
         } else if (actionLink) {
             onNavigate(actionLink as ViewMode);
@@ -201,7 +226,16 @@ export const NotificationDetailModal: React.FC<NotificationDetailModalProps> = (
 
     // Determine Action Button Label
     const actionLabel = useMemo(() => {
-        if (notification.actionLink === 'QUALITY_GATE' || notification.type === 'REVIEW') {
+        const isReviseNotif = Boolean(
+            notification.metadata?.isRevisionAlert ||
+            notification.metadata?.action === 'REVISE' ||
+            notification.metadata?.taskTab === 'HISTORY' ||
+            (notification.type === 'REVIEW' && (notification.title.includes('ส่งแก้') || notification.title.includes('ตีกลับ')))
+        );
+        if (isReviseNotif) {
+            return 'ดูข้อความตีกลับและแก้ไขงาน';
+        }
+        if (notification.actionLink === 'QUALITY_GATE') {
             return 'เปิดหน้าต่างตรวจงาน (Quick Review)';
         }
         if (notification.actionLink === 'ATTENDANCE' || isApproval || notification.id.startsWith('leave_')) {

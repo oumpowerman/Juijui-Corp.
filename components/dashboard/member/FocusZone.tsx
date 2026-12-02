@@ -2,10 +2,11 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import { Task, Channel, User, MasterOption } from '../../../types';
-import { AlertTriangle, Wrench, ArrowRight, CheckCircle2, Clock, List, Flame, Siren, Megaphone, Sparkles, Star, PanelLeftClose } from 'lucide-react';
+import { AlertTriangle, Wrench, ArrowRight, CheckCircle2, Clock, List, Flame, Siren, Megaphone, Sparkles, Star, PanelLeftClose, MessageSquareWarning } from 'lucide-react';
 import { isPast, isToday, addDays, isBefore, differenceInCalendarDays, startOfDay } from 'date-fns';
 import TaskCategoryModal from '../../TaskCategoryModal';
 import { isTaskCompleted, STATUS_LABELS } from '../../../constants';
+import { TaskRevisionAlert } from '../../../hooks/useMyRevisionAlerts';
 
 const focusSlideVariants: Variants = {
     initial: {
@@ -41,17 +42,20 @@ const focusSlideVariants: Variants = {
 interface CardItemProps {
     task: Task;
     isRevise?: boolean;
+    revisionAlert?: TaskRevisionAlert;
     channels: Channel[];
     users: User[];
     masterOptions: MasterOption[];
-    onOpenTask: (task: Task) => void;
+    onOpenTask: (task: Task, viewMode?: string) => void;
     today: Date; // รับค่าวันนี้ที่ถูกจัดการมาแล้วจาก Parent
 }
 
-const CardItem: React.FC<CardItemProps> = ({ task, isRevise = false, channels, users, masterOptions, onOpenTask, today }) => {
+const CardItem: React.FC<CardItemProps> = ({ task, isRevise = false, revisionAlert, channels, users, masterOptions, onOpenTask, today }) => {
     const taskDate = startOfDay(new Date(task.endDate));
     const isOverdue = taskDate < today;
     const channel = channels.find(c => c.id === task.channelId);
+    const reviewer = revisionAlert?.reviewerId ? users.find(u => u.id === revisionAlert.reviewerId) : undefined;
+    const isUnackQcRevise = Boolean(revisionAlert && !revisionAlert.isAcknowledged);
     
     // Determine Assignee to show
     const assigneeId = task.assigneeIds?.[0] || task.ideaOwnerIds?.[0] || task.editorIds?.[0];
@@ -93,26 +97,39 @@ const CardItem: React.FC<CardItemProps> = ({ task, isRevise = false, channels, u
 
     return (
         <div 
-            onClick={() => onOpenTask(task)}
+            onClick={() => onOpenTask(task, revisionAlert ? 'HISTORY' : undefined)}
             className={`
                 relative p-4 rounded-2xl border-l-4 transition-all cursor-pointer group/item flex flex-col gap-2 shadow-sm hover:-translate-y-1 hover:shadow-md
-                ${isRevise 
-                    ? 'bg-red-50/80 border-l-red-400 border-y border-r border-white/50 hover:bg-red-50' 
-                    : 'bg-amber-50/80 border-l-amber-400 border-y border-r border-white/50 hover:bg-amber-50'
+                ${isUnackQcRevise
+                    ? 'bg-red-50 border-l-red-600 border-y border-r border-red-200 hover:bg-red-100/70 ring-1 ring-red-200/80'
+                    : isRevise 
+                        ? 'bg-red-50/80 border-l-red-400 border-y border-r border-white/50 hover:bg-red-50' 
+                        : 'bg-amber-50/80 border-l-amber-400 border-y border-r border-white/50 hover:bg-amber-50'
                 }
             `}
         >
+            {/* Unacknowledged Red Notification Dot */}
+            {isUnackQcRevise && (
+                <span
+                    className="absolute top-2.5 right-2.5 flex h-3 w-3"
+                    title="มีข้อความตีกลับใหม่ที่ยังไม่ได้รับทราบ"
+                >
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-3 w-3 bg-red-600 border-2 border-white shadow-xs" />
+                </span>
+            )}
+
             {/* Header: Status Pill */}
-            <div className="flex justify-between items-start">
-                <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex justify-between items-start pr-4">
+                <div className="flex items-center gap-1.5 flex-wrap">
                     {/* Type Badge */}
-                    <span className={`flex items-center text-[9px] font-black px-1.5 py-0.5 rounded-md border shadow-sm ${isContent ? 'bg-purple-100 text-purple-600 border-purple-200' : 'bg-blue-100 text-blue-600 border-blue-200'}`}>
+                    <span className={`flex items-center text-[9px] font-bold px-1.5 py-0.5 rounded-md border shadow-2xs ${isContent ? 'bg-purple-100 text-purple-600 border-purple-200' : 'bg-blue-100 text-blue-600 border-blue-200'}`}>
                         {isContent ? <Megaphone className="w-3 h-3 mr-1" /> : <CheckCircle2 className="w-3 h-3 mr-1" />}
                         {isContent ? 'Content' : 'Task'}
                     </span>
 
                     {channel && (
-                        <span className={`text-[9px] font-black px-2 py-0.5 rounded-md border bg-white/80 ${channel.color}`}>
+                        <span className={`text-[9px] font-bold px-2 py-0.5 rounded-md border bg-white/80 ${channel.color}`}>
                             {channel.name}
                         </span>
                     )}
@@ -122,18 +139,27 @@ const CardItem: React.FC<CardItemProps> = ({ task, isRevise = false, channels, u
                         {badge.text}
                     </span>
 
-                    {isRevise && (
-                         <span className="flex items-center text-[9px] font-black text-red-600 bg-red-100 px-2 py-0.5 rounded-md border border-red-200">
+                    {revisionAlert ? (
+                        <span className={`flex items-center text-[9px] font-bold px-2 py-0.5 rounded-md border ${
+                            isUnackQcRevise
+                                ? 'bg-red-600 text-white border-red-500 shadow-xs'
+                                : 'bg-red-100 text-red-700 border-red-200'
+                        }`}>
+                            <AlertTriangle className="w-3 h-3 mr-1" />
+                            หัวหน้าตีกลับ • Draft {revisionAlert.round}
+                        </span>
+                    ) : isRevise && (
+                         <span className="flex items-center text-[9px] font-bold text-red-600 bg-red-100 px-2 py-0.5 rounded-md border border-red-200">
                             <Wrench className="w-3 h-3 mr-1" /> แก้ไขด่วน
                         </span>
                     )}
                     {!isRevise && isOverdue && (
-                        <span className="flex items-center text-[9px] font-black text-white bg-red-500 px-2 py-0.5 rounded-md shadow-sm animate-pulse">
+                        <span className="flex items-center text-[9px] font-bold text-white bg-red-500 px-2 py-0.5 rounded-md shadow-sm animate-pulse">
                             🔥 สายแล้ว!
                         </span>
                     )}
                      {!isRevise && !isOverdue && (
-                        <span className="flex items-center text-[9px] font-black text-amber-700 bg-amber-200 px-2 py-0.5 rounded-md">
+                        <span className="flex items-center text-[9px] font-bold text-amber-700 bg-amber-200 px-2 py-0.5 rounded-md">
                             ⚡ ด่วน
                         </span>
                     )}
@@ -146,6 +172,26 @@ const CardItem: React.FC<CardItemProps> = ({ task, isRevise = false, channels, u
                     {task.title}
                 </h4>
             </div>
+
+            {/* Boss Rejection Feedback Preview */}
+            {revisionAlert && revisionAlert.feedback && (
+                <div className="bg-white/90 rounded-xl p-2.5 border border-red-200/80 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                        <span className="font-bold text-red-600 flex items-center gap-1 min-w-0 truncate">
+                            <MessageSquareWarning className="w-3 h-3 shrink-0" />
+                            <span className="truncate">
+                                {reviewer ? `${reviewer.name} แจ้งแก้:` : 'ข้อความตีกลับ:'}
+                            </span>
+                        </span>
+                        <span className="text-[9px] font-semibold text-indigo-600 shrink-0">
+                            กดดูประวัติ →
+                        </span>
+                    </div>
+                    <p className="text-xs text-slate-700 leading-snug line-clamp-2 font-medium break-words">
+                        &ldquo;{revisionAlert.feedback}&rdquo;
+                    </p>
+                </div>
+            )}
 
             {/* Footer: User & Date */}
             <div className="flex items-center justify-between pt-2 border-t border-black/5 mt-1">
@@ -162,7 +208,7 @@ const CardItem: React.FC<CardItemProps> = ({ task, isRevise = false, channels, u
                 </div>
 
                 {/* Date */}
-                <div className={`flex items-center text-[10px] font-black ${isOverdue ? 'text-red-600' : 'text-gray-500'}`}>
+                <div className={`flex items-center text-[10px] font-bold tabular-nums ${isOverdue ? 'text-red-600' : 'text-gray-500'}`}>
                     <Clock className="w-3 h-3 mr-1" />
                     {getDeadlineText(taskDate)}
                 </div>
@@ -183,11 +229,12 @@ interface FocusZoneProps {
     channels: Channel[]; 
     users: User[];
     masterOptions: MasterOption[]; // Add Prop
-    onOpenTask: (task: Task) => void;
+    revisionAlertMap?: Map<string, TaskRevisionAlert>;
+    onOpenTask: (task: Task, viewMode?: string) => void;
     onToggleCollapse?: () => void;
 }
 
-const FocusZone: React.FC<FocusZoneProps> = ({ tasks, channels, users, masterOptions, onOpenTask, onToggleCollapse }) => {
+const FocusZone: React.FC<FocusZoneProps> = ({ tasks, channels, users, masterOptions, revisionAlertMap, onOpenTask, onToggleCollapse }) => {
     // กำหนดวันที่ปัจจุบันโดยล้างเวลาออกตั้งแต่ต้นทาง
     const today = startOfDay(new Date());
     
@@ -200,14 +247,21 @@ const FocusZone: React.FC<FocusZoneProps> = ({ tasks, channels, users, masterOpt
         return t.type === activeTab;
     });
 
+    const checkIsRevise = (t: Task) => {
+        if (t.isUnscheduled) return false;
+        const s = t.status as string;
+        if (isTaskCompleted(s)) return false; 
+        if (revisionAlertMap?.has(t.id)) return true;
+        
+        // Include BOTH Content (FEEDBACK) and General Task (WAITING) + explicit Revise statuses
+        return s === 'FEEDBACK' || s === 'WAITING' || s === 'REVISE' || s.includes('EDIT_DRAFT');
+    };
+
     const checkIsUrgent = (t: Task) => {
         const isDone = isTaskCompleted(t.status as string);
         if (isDone) return false;
         if (t.isUnscheduled) return false;
-
-        const s = t.status as string;
-        const isReviseStatus = s === 'FEEDBACK' || s === 'WAITING' || s === 'REVISE' || s.includes('EDIT_DRAFT');
-        if (isReviseStatus) return false;
+        if (checkIsRevise(t)) return false;
         
         const taskDate = startOfDay(new Date(t.endDate));
         const diff = differenceInCalendarDays(taskDate, today);
@@ -219,17 +273,15 @@ const FocusZone: React.FC<FocusZoneProps> = ({ tasks, channels, users, masterOpt
         return isOverdue || isDueSoon || t.priority === 'URGENT';
     };
 
-    const checkIsRevise = (t: Task) => {
-        if (t.isUnscheduled) return false;
-        const s = t.status as string;
-        if (isTaskCompleted(s)) return false; 
-        
-        // Include BOTH Content (FEEDBACK) and General Task (WAITING) + explicit Revise statuses
-        return s === 'FEEDBACK' || s === 'WAITING' || s === 'REVISE' || s.includes('EDIT_DRAFT');
-    };
-
     const urgentTasks = filteredTasks.filter(checkIsUrgent).sort((a,b) => new Date(a.endDate).getTime() - new Date(b.endDate).getTime());
-    const reviseTasks = filteredTasks.filter(checkIsRevise);
+    const reviseTasks = filteredTasks.filter(checkIsRevise).sort((a, b) => {
+        const revA = revisionAlertMap?.get(a.id);
+        const revB = revisionAlertMap?.get(b.id);
+        const scoreA = revA ? (revA.isAcknowledged ? 1 : 2) : 0;
+        const scoreB = revB ? (revB.isAcknowledged ? 1 : 2) : 0;
+        if (scoreA !== scoreB) return scoreB - scoreA;
+        return new Date(a.endDate).getTime() - new Date(b.endDate).getTime();
+    });
 
     // Calculate system-wide lists (all tabs)
     const systemUrgentTasks = tasks.filter(checkIsUrgent);
@@ -448,8 +500,8 @@ const FocusZone: React.FC<FocusZoneProps> = ({ tasks, channels, users, masterOpt
                         {reviseTasks.length > 0 && (
                             <div className="flex flex-col gap-2">
                                 <div className="flex justify-between items-center px-2">
-                                    <span className="text-[10px] font-bold text-red-400 uppercase tracking-wider flex items-center">
-                                        <Wrench className="w-3 h-3 mr-1" /> ต้องแก้ / รอตรวจ (Revise/Wait)
+                                    <span className="text-[10px] font-bold text-red-500 uppercase tracking-wider flex items-center gap-1.5">
+                                        <Wrench className="w-3 h-3" /> ต้องแก้ / ถูกตีกลับ ({reviseTasks.length})
                                     </span>
                                 </div>
                                 <div className="space-y-2">
@@ -458,6 +510,7 @@ const FocusZone: React.FC<FocusZoneProps> = ({ tasks, channels, users, masterOpt
                                             key={task.id} 
                                             task={task} 
                                             isRevise={true} 
+                                            revisionAlert={revisionAlertMap?.get(task.id)}
                                             channels={channels} 
                                             users={users}
                                             masterOptions={masterOptions}

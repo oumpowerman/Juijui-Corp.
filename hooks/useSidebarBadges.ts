@@ -3,6 +3,12 @@ import { supabase } from '../lib/supabase';
 import { User } from '../types';
 import { format } from 'date-fns';
 import { getActiveOrgIdSync, getOrgChannelName } from '../lib/tenantStorage';
+import {
+    QC_REVISION_ACK_EVENT,
+    QC_REVISION_UPDATED_EVENT,
+    isReviewAcknowledgedByUser,
+    isUserMemberOfTask
+} from '../utils/revisionHelpers';
 
 export interface SidebarBadges {
     qualityGate: number;
@@ -47,32 +53,61 @@ export const useSidebarBadges = (currentUser: User) => {
         const currentOrgId = activeOrgId || getActiveOrgIdSync();
 
         try {
-            // 1. Quality Gate Logic (Pending Reviews scoped by org_id)
+            // 1. Quality Gate Logic (Pending + Unacknowledged Revisions scoped by org_id)
             const qgPromise = (async () => {
-                if (isAdmin) {
-                    const { count } = await supabase
+                const fullSelect =
+                    'id, task_id, content_id, round, status, acknowledged_by, task:tasks(assignee_ids), content:contents(assignee_ids, idea_owner_ids, editor_ids)';
+                const fallbackSelect =
+                    'id, task_id, content_id, round, status, task:tasks(assignee_ids), content:contents(assignee_ids, idea_owner_ids, editor_ids)';
+
+                let { data: qgData, error } = await supabase
+                    .from('task_reviews')
+                    .select(fullSelect)
+                    .eq('org_id', currentOrgId)
+                    .order('round', { ascending: false })
+                    .limit(300);
+
+                if (error && (error.message?.includes('acknowledged_by') || error.code === '42703')) {
+                    const retry = await supabase
                         .from('task_reviews')
-                        .select('id', { count: 'exact', head: true })
+                        .select(fallbackSelect)
                         .eq('org_id', currentOrgId)
-                        .eq('status', 'PENDING');
-                    return count || 0;
-                } else {
-                    const { data: qgData } = await supabase
-                        .from('task_reviews')
-                        .select('id, task:tasks(assignee_ids), content:contents(assignee_ids, idea_owner_ids, editor_ids)')
-                        .eq('org_id', currentOrgId)
-                        .eq('status', 'PENDING')
-                        .limit(200);
-                    if (!qgData) return 0;
-                    return qgData.filter((r: any) => {
-                        const t = r.task;
-                        const c = r.content;
-                        return (t?.assignee_ids || []).includes(currentUser.id) ||
-                               (c?.assignee_ids || []).includes(currentUser.id) ||
-                               (c?.idea_owner_ids || []).includes(currentUser.id) ||
-                               (c?.editor_ids || []).includes(currentUser.id);
-                    }).length;
+                        .order('round', { ascending: false })
+                        .limit(300);
+                    qgData = retry.data as any;
                 }
+
+                if (!qgData) return 0;
+
+                const latestByTarget = new Map<string, any>();
+                qgData.forEach((r: any) => {
+                    const targetId = r.task_id || r.content_id;
+                    if (!targetId) return;
+                    const existing = latestByTarget.get(targetId);
+                    if (!existing || (r.round || 0) > (existing.round || 0)) {
+                        latestByTarget.set(targetId, r);
+                    }
+                });
+
+                let pending = 0;
+                let unackRevise = 0;
+                latestByTarget.forEach((r) => {
+                    const source = r.content || r.task;
+                    const isMember = isUserMemberOfTask(source, currentUser.id);
+                    if (r.status === 'PENDING' && (isAdmin || isMember)) {
+                        pending++;
+                    } else if (r.status === 'REVISE' && isMember) {
+                        const ackBy = Array.isArray(r.acknowledged_by) ? r.acknowledged_by : [];
+                        if (!isReviewAcknowledgedByUser({ id: r.id, acknowledgedBy: ackBy }, currentUser.id)) {
+                            unackRevise++;
+                        }
+                    }
+                });
+
+                if (unackRevise > 0) {
+                    return isAdmin ? pending + unackRevise : unackRevise;
+                }
+                return pending;
             })();
 
             // 2. Feedback Logic (Admin Only, scoped by org_id)
@@ -194,8 +229,16 @@ export const useSidebarBadges = (currentUser: User) => {
 
         channel.subscribe();
 
+        const handleImmediateRefresh = () => {
+            fetchBadges();
+        };
+        window.addEventListener(QC_REVISION_ACK_EVENT, handleImmediateRefresh);
+        window.addEventListener(QC_REVISION_UPDATED_EVENT, handleImmediateRefresh);
+
         return () => {
             if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+            window.removeEventListener(QC_REVISION_ACK_EVENT, handleImmediateRefresh);
+            window.removeEventListener(QC_REVISION_UPDATED_EVENT, handleImmediateRefresh);
             supabase.removeChannel(channel);
         };
     }, [currentUser.id, currentUser.role, activeOrgId, debouncedRefresh, fetchBadges]);

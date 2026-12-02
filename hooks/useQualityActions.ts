@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext';
 import { useGamification } from './useGamification';
 import { useTaskContext } from '../context/TaskContext';
 import { insertAndDispatchNotifications } from '../utils/pushDispatcher';
+import { emitRevisionUpdatedEvent } from '../utils/revisionHelpers';
 
 export const useQualityActions = () => {
     const { showToast } = useToast();
@@ -129,6 +130,7 @@ export const useQualityActions = () => {
                 
                 // 5. NOTIFICATION: SUCCESS (To Task Assignees)
                 if (recipients.size > 0) {
+                     const targetLinkPath = task?.type === 'CONTENT' ? 'ContentStock' : 'DASHBOARD';
                      const notifications = Array.from(recipients).map(uid => ({
                          user_id: uid,
                          type: 'REVIEW',
@@ -137,12 +139,14 @@ export const useQualityActions = () => {
                             ? `งาน "${task?.title}" ได้รับการอนุมัติแล้ว (+${finalXP} XP)`
                             : `งาน "${task?.title}" ผ่านแล้ว แต่ไม่ได้รับ XP เนื่องจากถูก SLA Revert เกิน 3 ครั้ง`,
                          related_id: taskId,
-                         link_path: 'ContentStock',
+                         link_path: targetLinkPath,
                          is_read: false,
                          metadata: {
                              xp: finalXP,
                              title: task?.title,
                              bonus: manualBonus,
+                             action: 'PASSED',
+                             reviewId,
                              isPenalized: (task?.sla_revert_count || 0) >= 3
                          }
                     }));
@@ -151,6 +155,7 @@ export const useQualityActions = () => {
                         senderId: reviewerId
                     });
                 }
+                emitRevisionUpdatedEvent({ taskId, reviewId });
 
                 // 6. NOTIFICATION: CROSS-REVIEW ALERT (To Original Assigned Reviewer)
                 if (isCrossReview && originalReviewerId) {
@@ -206,26 +211,37 @@ export const useQualityActions = () => {
                     }
                 });
 
-                // NOTIFICATION: REVISE (To Task Assignees)
+                // NOTIFICATION: REVISE (To Task Assignees — High-Priority Mobile Push + Deep Link straight to HISTORY tab)
                 if (recipients.size > 0) {
+                     const targetLinkPath = task?.type === 'CONTENT' ? 'ContentStock' : 'DASHBOARD';
+                     const categorySummary = categories && categories.length > 0 ? ` [${categories.join(', ')}]` : '';
+                     const reviewerLabel = reviewerName ? `${reviewerName} ตีกลับ` : 'ตีกลับ';
                      const notifications = Array.from(recipients).map(uid => ({
                          user_id: uid,
                          type: 'REVIEW',
-                         title: '🛠️ งานถูกส่งแก้',
-                         message: `งาน "${task?.title}" ต้องแก้ไข: ${feedback}`,
+                         title: '🛠️ งานถูกตีกลับ — ต้องแก้ไข',
+                         message: `${reviewerLabel}งาน "${task?.title}"${categorySummary}: ${feedback}`,
                          related_id: taskId,
-                         link_path: 'ContentStock',
+                         link_path: targetLinkPath,
                          is_read: false,
                          metadata: {
-                             feedback: feedback,
-                             title: task?.title
+                             feedback,
+                             title: task?.title,
+                             categories: categories || [],
+                             reviewerId,
+                             reviewerName: reviewerName || null,
+                             reviewId,
+                             action: 'REVISE',
+                             isRevisionAlert: true,
+                             taskTab: 'HISTORY'
                          }
                     }));
                     await insertAndDispatchNotifications(notifications, {
-                        category: 'REVIEW',
+                        category: 'QC_REVISE',
                         senderId: reviewerId
                     });
                 }
+                emitRevisionUpdatedEvent({ taskId, reviewId });
 
                 // NOTIFICATION: CROSS-REVIEW ALERT (To Original Assigned Reviewer)
                 if (isCrossReview && originalReviewerId) {

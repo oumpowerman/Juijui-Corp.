@@ -1,9 +1,18 @@
-import { useState, useEffect, useRef } from 'react';
-import { Task, User, TaskType, Script } from '../types';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { Task, User, TaskType, Script, ReviewSession, ReviewStatus } from '../types';
 import { useTaskContext } from '../context/TaskContext';
 import { useUserSession } from '../context/UserSessionContext';
 import { useScripts } from './useScripts';
 import { supabase } from '../lib/supabase';
+import { getOrgChannelName } from '../lib/tenantStorage';
+import {
+    QC_REVISION_ACK_EVENT,
+    QC_REVISION_UPDATED_EVENT,
+    acknowledgeRevisionReview,
+    getLatestReviewSession,
+    isUnacknowledgedRevisionForUser,
+    isUserMemberOfTask
+} from '../utils/revisionHelpers';
 
 export interface UseTaskModalStateProps {
     isOpen: boolean;
@@ -50,6 +59,10 @@ export const useTaskModalState = ({
     // Script Data for General Task
     const [taskScript, setTaskScript] = useState<Script | null>(null);
 
+    // Authoritative live task reviews (for Revision Banner, Nav Red Dots & TaskHistory)
+    const [liveReviews, setLiveReviews] = useState<ReviewSession[]>([]);
+    const [isAcknowledgingRevision, setIsAcknowledgingRevision] = useState(false);
+
     // Mobile Detection
     useEffect(() => {
         const checkMobile = () => setIsMobile(window.innerWidth < 1024);
@@ -75,9 +88,11 @@ export const useTaskModalState = ({
                 if (initialData) {
                     setActiveTab(initialData.type || 'CONTENT');
                     setMode(startInEditMode ? 'EDIT' : 'VIEW');
+                    setLiveReviews(initialData.reviews || []);
                 } else {
                     setMode('EDIT');
                     setDetailedData(null);
+                    setLiveReviews([]);
                     setIsLoadingDetails(false);
                     if (lockedType) {
                         setActiveTab(lockedType);
@@ -86,6 +101,9 @@ export const useTaskModalState = ({
                     }
                 }
                 lastTaskIdRef.current = initialData?.id || null;
+            } else if (initialViewMode && initialViewMode !== 'EDIT') {
+                // Handle deep link / notification click opening a specific tab (e.g. HISTORY) while modal is already open on the same task
+                setViewMode(initialViewMode as any);
             }
 
             // LAZY LOADING LOGIC (Always check if we need full data when viewing a task)
@@ -246,6 +264,150 @@ export const useTaskModalState = ({
         }
     }, [isOpen, taskData?.id, taskData?.type]);
 
+    // Fetch & Realtime Sync task_reviews for Revision Alert Banner, Nav Red Dots & TaskHistory
+    useEffect(() => {
+        if (!isOpen || !taskData?.id) {
+            setLiveReviews([]);
+            return;
+        }
+
+        const taskId = taskData.id;
+        const foreignKey = taskData.type === 'CONTENT' ? 'content_id' : 'task_id';
+        let cancelled = false;
+
+        const mapRows = (rows: any[]): ReviewSession[] =>
+            rows
+                .map((r: any) => ({
+                    id: r.id,
+                    taskId,
+                    round: r.round,
+                    scheduledAt: new Date(r.scheduled_at || r.created_at || Date.now()),
+                    reviewerId: r.reviewer_id,
+                    status: r.status as ReviewStatus,
+                    feedback: r.feedback,
+                    isCompleted: Boolean(r.is_completed),
+                    submissionNotes: r.submission_notes,
+                    qualityScore: r.quality_score,
+                    feedbackCategories: Array.isArray(r.feedback_categories) ? r.feedback_categories : [],
+                    submissionAssetUrl: r.submission_asset_url,
+                    manualBonus: r.manual_bonus,
+                    acknowledgedBy: Array.isArray(r.acknowledged_by) ? r.acknowledged_by : [],
+                    acknowledgedAt: r.acknowledged_at ? new Date(r.acknowledged_at) : undefined
+                }))
+                .sort((a, b) => (a.round || 0) - (b.round || 0));
+
+        const loadReviews = async () => {
+            const fullCols =
+                'id, round, status, is_completed, scheduled_at, reviewer_id, feedback, feedback_categories, submission_notes, quality_score, submission_asset_url, manual_bonus, acknowledged_by, acknowledged_at';
+            const fallbackCols =
+                'id, round, status, is_completed, scheduled_at, reviewer_id, feedback, feedback_categories, submission_notes, quality_score, submission_asset_url, manual_bonus';
+
+            let { data, error } = await supabase
+                .from('task_reviews')
+                .select(fullCols)
+                .eq(foreignKey, taskId)
+                .order('round', { ascending: true });
+
+            if (error && (error.message?.includes('acknowledged_by') || error.code === '42703')) {
+                const retry = await supabase
+                    .from('task_reviews')
+                    .select(fallbackCols)
+                    .eq(foreignKey, taskId)
+                    .order('round', { ascending: true });
+                data = retry.data as any;
+                error = retry.error;
+            }
+
+            if (!cancelled && !error && Array.isArray(data)) {
+                const mapped = mapRows(data);
+                setLiveReviews(mapped);
+            }
+        };
+
+        loadReviews();
+
+        const handleAckEvent = (e: Event) => {
+            const detail = (e as CustomEvent<{ reviewId?: string; userId?: string }>).detail;
+            if (!detail?.reviewId || !detail?.userId) return;
+            setLiveReviews(prev =>
+                prev.map(r =>
+                    r.id === detail.reviewId
+                        ? {
+                              ...r,
+                              acknowledgedBy: Array.from(new Set([...(r.acknowledgedBy || []), detail.userId!])),
+                              acknowledgedAt: new Date()
+                          }
+                        : r
+                )
+            );
+        };
+
+        const handleUpdatedEvent = () => {
+            loadReviews();
+        };
+
+        window.addEventListener(QC_REVISION_ACK_EVENT, handleAckEvent);
+        window.addEventListener(QC_REVISION_UPDATED_EVENT, handleUpdatedEvent);
+
+        const channel = supabase
+            .channel(getOrgChannelName(`modal-task-reviews-${taskId}`))
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'task_reviews', filter: `${foreignKey}=eq.${taskId}` },
+                () => {
+                    loadReviews();
+                }
+            )
+            .subscribe();
+
+        return () => {
+            cancelled = true;
+            window.removeEventListener(QC_REVISION_ACK_EVENT, handleAckEvent);
+            window.removeEventListener(QC_REVISION_UPDATED_EVENT, handleUpdatedEvent);
+            supabase.removeChannel(channel);
+        };
+    }, [isOpen, taskData?.id, taskData?.type]);
+
+    const taskReviews = useMemo(() => {
+        if (liveReviews.length > 0) return liveReviews;
+        return taskData?.reviews || [];
+    }, [liveReviews, taskData?.reviews]);
+
+    const latestReview = useMemo(() => getLatestReviewSession(taskReviews), [taskReviews]);
+
+    const latestRevisionReview = useMemo(() => {
+        return latestReview && latestReview.status === 'REVISE' ? latestReview : null;
+    }, [latestReview]);
+
+    const hasUnacknowledgedRevision = useMemo(() => {
+        if (!latestRevisionReview || !currentUser?.id) return false;
+        const isMember = isUserMemberOfTask(taskData, currentUser.id) || currentUser.role === 'ADMIN';
+        if (!isMember) return false;
+        return isUnacknowledgedRevisionForUser(latestRevisionReview, currentUser.id);
+    }, [latestRevisionReview, taskData, currentUser?.id, currentUser?.role]);
+
+    const handleAcknowledgeRevision = useCallback(async () => {
+        if (!latestRevisionReview || !currentUser?.id || isAcknowledgingRevision) return;
+        setIsAcknowledgingRevision(true);
+        try {
+            const { acknowledgedBy } = await acknowledgeRevisionReview(
+                latestRevisionReview.id,
+                currentUser.id,
+                latestRevisionReview.acknowledgedBy || [],
+                taskData?.id
+            );
+            setLiveReviews(prev =>
+                prev.map(r =>
+                    r.id === latestRevisionReview.id
+                        ? { ...r, acknowledgedBy, acknowledgedAt: new Date() }
+                        : r
+                )
+            );
+        } finally {
+            setIsAcknowledgingRevision(false);
+        }
+    }, [latestRevisionReview, currentUser?.id, isAcknowledgingRevision, taskData?.id]);
+
     return {
         viewMode, setViewMode,
         mode, setMode,
@@ -259,6 +421,11 @@ export const useTaskModalState = ({
         subTaskCount,
         assetCount: taskData?.assets?.length || 0,
         commentCount,
-        hasLinkedScript
+        hasLinkedScript,
+        taskReviews,
+        latestRevisionReview,
+        hasUnacknowledgedRevision,
+        isAcknowledgingRevision,
+        handleAcknowledgeRevision
     };
 };

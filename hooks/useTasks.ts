@@ -1,6 +1,7 @@
 
 import { useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { emitRevisionUpdatedEvent } from '../utils/revisionHelpers';
 import { Task, TaskLog, TaskLogChange, User, MasterOption, Channel, StorageConfig } from '../types';
 import { useToast } from '../context/ToastContext';
 import { isTaskCompleted } from '../constants';
@@ -775,6 +776,7 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
             }
             throw reviewError;
         }
+        emitRevisionUpdatedEvent({ taskId: task.id });
 
         // 2. Log Action
         await supabase.from('task_logs').insert({

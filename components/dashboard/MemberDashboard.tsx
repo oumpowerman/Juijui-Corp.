@@ -57,6 +57,7 @@ import { useWeeklyQuests } from '../../hooks/useWeeklyQuests';
 import { useGoals } from '../../hooks/useGoals';
 import { useTasks } from '../../hooks/useTasks'; 
 import { useDuty } from '../../hooks/useDuty'; // To pass duties to MyDutyWidget manually if we skip DailyMission or customize it
+import { useMyRevisionAlerts } from '../../hooks/useMyRevisionAlerts';
 
 interface MemberDashboardProps {
     currentUser: User;
@@ -64,7 +65,7 @@ interface MemberDashboardProps {
     channels: Channel[];
     users: User[];
     masterOptions: MasterOption[];
-    onEditTask: (task: Task) => void;
+    onEditTask: (task: Task, viewMode?: string) => void;
     onOpenSettings: () => void;
     onOpenNotifications?: () => void;
     unreadCount?: number; 
@@ -311,6 +312,8 @@ const MemberDashboard: React.FC<MemberDashboardProps> = ({
         }
     };
 
+    const { revisionMap } = useMyRevisionAlerts(currentUser);
+
     // Calculate Urgent + Overdue Tasks Count for 5-Tier Alert Badge (100% synced with FocusZone criteria)
     const urgencyStats = useMemo(() => {
         const today = startOfDay(new Date());
@@ -323,7 +326,9 @@ const MemberDashboard: React.FC<MemberDashboardProps> = ({
             const s = (t.status || '').toString();
             if (isTaskCompleted(s)) return;
 
+            const hasActiveQcRevision = revisionMap.has(t.id);
             const isReviseStatus =
+                hasActiveQcRevision ||
                 s === 'FEEDBACK' ||
                 s === 'WAITING' ||
                 s === 'REVISE' ||
@@ -365,7 +370,7 @@ const MemberDashboard: React.FC<MemberDashboardProps> = ({
             totalScore,
             tier,
         };
-    }, [myTasks]);
+    }, [myTasks, revisionMap]);
 
     const renderWidget = (id: WidgetId) => {
         switch (id) {
@@ -419,6 +424,7 @@ const MemberDashboard: React.FC<MemberDashboardProps> = ({
                         channels={channels}
                         users={users}
                         masterOptions={masterOptions}
+                        revisionAlertMap={revisionMap}
                         onOpenTask={onEditTask} 
                         onToggleCollapse={handleToggleWorkBoardExpand}
                     />

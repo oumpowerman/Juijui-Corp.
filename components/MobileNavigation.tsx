@@ -15,6 +15,7 @@ import { useGlobalDialog } from '../context/GlobalDialogContext';
 import { useWorkboxContext } from '../context/WorkboxContext';
 import { BRAND_CONFIG } from '../config/brand';
 import SidebarBadge from './SidebarBadge';
+import { sidebarBadgeManager } from '../services/sidebarBadgeManager';
 import CommandPalette from '../components/ui/CommandPalette';
 import { useMasterDataContext } from '../context/MasterDataContext';
 import { useOrganization } from '../context/OrganizationContext';
@@ -249,6 +250,28 @@ const MobileNavigation: React.FC<MobileNavigationProps> = ({
         return filteredCandidates.slice(0, 4);
     }, [activeViews]);
 
+    const visibleDockViewSet = useMemo(
+        () => new Set<string>(dockItems.map(item => item.view)),
+        [dockItems]
+    );
+
+    const [hiddenMenuAlerts, setHiddenMenuAlerts] = useState<{
+        totalCount: number;
+        hasUrgentRevision: boolean;
+    }>(() => sidebarBadgeManager.getHiddenMenuAlertSummary(visibleDockViewSet));
+
+    useEffect(() => {
+        if (!currentUser?.id) return;
+        const unregister = sidebarBadgeManager.register(currentUser);
+        const unsubscribe = sidebarBadgeManager.subscribeGlobal(() => {
+            setHiddenMenuAlerts(sidebarBadgeManager.getHiddenMenuAlertSummary(visibleDockViewSet));
+        });
+        return () => {
+            unsubscribe();
+            unregister();
+        };
+    }, [currentUser, visibleDockViewSet]);
+
     return (
         <>
             {/* --- BOTTOM DOCK (Floating with Collapsible Sliding Animation) --- */}
@@ -299,12 +322,29 @@ const MobileNavigation: React.FC<MobileNavigationProps> = ({
                         }}
                         whileTap={{ scale: 0.95 }}
                         className={`
-                            relative flex-1 flex flex-col items-center justify-center h-[56px] rounded-[1.5rem] transition-all duration-300
+                            relative flex-1 flex flex-col items-center justify-center h-[56px] rounded-[1.5rem]
                             ${isMenuOpen ? 'bg-gray-800 text-white' : themeClasses.dockItemIdle}
                         `}
+                        aria-label="เปิดเมนูทั้งหมด"
                     >
                         <Menu className="w-6 h-6 mb-0.5" />
                         <span className="text-[9px] font-bold">Menu</span>
+                        {(hiddenMenuAlerts.hasUrgentRevision || hiddenMenuAlerts.totalCount > 0) && (
+                            <div className="absolute top-1.5 right-1.5 flex items-center justify-center pointer-events-none">
+                                {hiddenMenuAlerts.hasUrgentRevision && (
+                                    <span className="animate-ping absolute inline-flex h-4 w-4 rounded-full bg-red-400 opacity-75" />
+                                )}
+                                <span
+                                    className={`relative min-w-[18px] h-[18px] px-1 flex items-center justify-center text-[9px] font-bold text-white rounded-full border-2 border-white shadow-sm tabular-nums ${
+                                        hiddenMenuAlerts.hasUrgentRevision
+                                            ? 'bg-red-500'
+                                            : 'bg-indigo-600'
+                                    }`}
+                                >
+                                    {hiddenMenuAlerts.totalCount > 99 ? '99+' : hiddenMenuAlerts.totalCount}
+                                </span>
+                            </div>
+                        )}
                     </motion.button>
                 </div>
             </motion.div>

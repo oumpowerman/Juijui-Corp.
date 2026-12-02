@@ -184,6 +184,8 @@ export interface ReviewSession {
     feedbackCategories?: string[]; // e.g., ["Visual", "Audio", "Content"]
     submissionAssetUrl?: string;  // Snapshot of the specific file being reviewed
     manualBonus?: number;         // Manual adjustment given during review
+    acknowledgedBy?: string[];    // User IDs who acknowledged a REVISE round
+    acknowledgedAt?: Date;        // Timestamp of latest acknowledgment
 }
 
 export interface TaskLogChange {

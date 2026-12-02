@@ -13,7 +13,7 @@ interface NotificationPopoverProps {
     onClose: () => void;
     notifications: AppNotification[];
     tasks: Task[];
-    onOpenTask: (taskOrId: Task | string) => void;
+    onOpenTask: (taskOrId: Task | string, currentViewMode?: string) => void;
     onOpenReview?: (taskId: string) => void;
     onOpenSettings: () => void;
     onDismiss?: (id: string) => void;
@@ -167,12 +167,23 @@ const NotificationPopover: React.FC<NotificationPopoverProps> = ({
             return;
         }
 
+        const desiredTaskTab: string | undefined =
+            notification.metadata?.taskTab ||
+            (notification.metadata?.isRevisionAlert ||
+            notification.metadata?.action === 'REVISE' ||
+            (notification.type === 'REVIEW' && (title.includes('ส่งแก้') || title.includes('ตีกลับ')))
+                ? 'HISTORY'
+                : undefined);
+
         // 10. Content Stock
         if (actionLink === 'ContentStock' || actionLink === 'STOCK') {
-            onNavigate('ContentStock', rawId ? { openTaskId: rawId } : undefined);
+            onNavigate(
+                'ContentStock',
+                rawId ? (desiredTaskTab ? { openTaskId: rawId, taskTab: desiredTaskTab } : { openTaskId: rawId }) : undefined
+            );
             if (rawId) {
                 const existingTask = tasks.find(t => t.id === rawId);
-                onOpenTask(existingTask || rawId);
+                onOpenTask(existingTask || rawId, desiredTaskTab);
             }
             onClose();
             return;
@@ -188,12 +199,15 @@ const NotificationPopover: React.FC<NotificationPopoverProps> = ({
             return;
         }
 
-        // 12. Admin Dashboard / Dashboard (e.g. Deadline Request or Task Assigned)
+        // 12. Admin Dashboard / Dashboard (e.g. Deadline Request or Task Assigned / Revision Alert)
         if (actionLink === 'ADMIN_DASHBOARD' || actionLink === 'DASHBOARD') {
-            onNavigate('DASHBOARD', rawId ? { openTaskId: rawId } : undefined);
+            onNavigate(
+                'DASHBOARD',
+                rawId ? (desiredTaskTab ? { openTaskId: rawId, taskTab: desiredTaskTab } : { openTaskId: rawId }) : undefined
+            );
             if (rawId) {
                 const existingTask = tasks.find(t => t.id === rawId);
-                onOpenTask(existingTask || rawId);
+                onOpenTask(existingTask || rawId, desiredTaskTab);
             }
             onClose();
             return;
@@ -201,10 +215,13 @@ const NotificationPopover: React.FC<NotificationPopoverProps> = ({
 
         // 13. Calendar
         if (actionLink === 'CALENDAR') {
-            onNavigate('CALENDAR', rawId ? { openTaskId: rawId } : undefined);
+            onNavigate(
+                'CALENDAR',
+                rawId ? (desiredTaskTab ? { openTaskId: rawId, taskTab: desiredTaskTab } : { openTaskId: rawId }) : undefined
+            );
             if (rawId) {
                 const existingTask = tasks.find(t => t.id === rawId);
-                onOpenTask(existingTask || rawId);
+                onOpenTask(existingTask || rawId, desiredTaskTab);
             }
             onClose();
             return;
@@ -218,7 +235,7 @@ const NotificationPopover: React.FC<NotificationPopoverProps> = ({
                 onNavigate('ATTENDANCE', { tab: 'HISTORY' });
             } else if (rawId) {
                 const existingTask = tasks.find(t => t.id === rawId);
-                onOpenTask(existingTask || rawId);
+                onOpenTask(existingTask || rawId, desiredTaskTab);
             } else if (title.includes('ส่งงานล่าช้า')) {
                 onNavigate('CALENDAR');
             } else {
@@ -231,7 +248,7 @@ const NotificationPopover: React.FC<NotificationPopoverProps> = ({
         // 15. Any notification with a taskId / relatedId (e.g. Overdue / Upcoming / Task Alert)
         if (rawId) {
             const existingTask = tasks.find(t => t.id === rawId);
-            onOpenTask(existingTask || rawId);
+            onOpenTask(existingTask || rawId, desiredTaskTab);
             onClose();
             return;
         }

@@ -587,6 +587,9 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                             reviewerId: newRecord.reviewer_id,
                             status: newRecord.status,
                             feedback: newRecord.feedback,
+                            feedbackCategories: Array.isArray(newRecord.feedback_categories) ? newRecord.feedback_categories : [],
+                            acknowledgedBy: Array.isArray(newRecord.acknowledged_by) ? newRecord.acknowledged_by : [],
+                            acknowledgedAt: newRecord.acknowledged_at ? new Date(newRecord.acknowledged_at) : undefined,
                             isCompleted: newRecord.is_completed
                         };
                         if (!updatedReviews.some(r => r.id === rSession.id)) {
@@ -601,9 +604,15 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                             reviewerId: newRecord.reviewer_id,
                             status: newRecord.status,
                             feedback: newRecord.feedback,
+                            feedbackCategories: Array.isArray(newRecord.feedback_categories) ? newRecord.feedback_categories : [],
+                            acknowledgedBy: Array.isArray(newRecord.acknowledged_by) ? newRecord.acknowledged_by : [],
+                            acknowledgedAt: newRecord.acknowledged_at ? new Date(newRecord.acknowledged_at) : undefined,
                             isCompleted: newRecord.is_completed
                         };
-                        updatedReviews = updatedReviews.map(r => r.id === rSession.id ? rSession : r);
+                        const exists = updatedReviews.some(r => r.id === rSession.id);
+                        updatedReviews = exists
+                            ? updatedReviews.map(r => r.id === rSession.id ? rSession : r)
+                            : [...updatedReviews, rSession];
                     } else if (eventType === 'DELETE') {
                         updatedReviews = updatedReviews.filter(r => r.id !== oldRecord.id);
                     }

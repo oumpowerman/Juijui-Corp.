@@ -11,7 +11,7 @@ interface DashboardProps {
   channels: Channel[];
   users: User[];
   currentUser: User;
-  onEditTask: (task: Task) => void;
+  onEditTask: (task: Task, viewMode?: string) => void;
   onNavigateToCalendar: () => void;
   onNavigate: (view: ViewMode) => void;
   onOpenSettings: () => void;

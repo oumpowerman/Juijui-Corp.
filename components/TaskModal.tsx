@@ -9,6 +9,7 @@ import { TAB_CONFIGS } from './task-modal/constants';
 import TaskModalHeader from './task-modal/TaskModalHeader';
 import TaskModalNav from './task-modal/TaskModalNav';
 import TaskModalBody from './task-modal/TaskModalBody';
+import RevisionAlertBanner from './task-modal/RevisionAlertBanner';
 
 interface TaskModalProps {
   isOpen: boolean;
@@ -46,7 +47,12 @@ const TaskModal: React.FC<TaskModalProps> = ({
       subTaskCount,
       assetCount,
       commentCount,
-      hasLinkedScript
+      hasLinkedScript,
+      taskReviews,
+      latestRevisionReview,
+      hasUnacknowledgedRevision,
+      isAcknowledgingRevision,
+      handleAcknowledgeRevision
   } = useTaskModalState({
       isOpen,
       initialData,
@@ -119,6 +125,24 @@ const TaskModal: React.FC<TaskModalProps> = ({
                     assetCount={assetCount}
                     subTaskCount={subTaskCount}
                     commentCount={commentCount}
+                    hasUnacknowledgedRevision={hasUnacknowledgedRevision}
+                    hasActiveRevision={Boolean(latestRevisionReview)}
+                    revisionRound={latestRevisionReview?.round}
+                />
+            )}
+
+            {initialData && latestRevisionReview && (
+                <RevisionAlertBanner
+                    review={latestRevisionReview}
+                    users={users}
+                    isUnacknowledged={hasUnacknowledgedRevision}
+                    isAcknowledging={isAcknowledgingRevision}
+                    currentViewMode={viewMode}
+                    onAcknowledge={handleAcknowledgeRevision}
+                    onGoToHistory={() => {
+                        setViewMode('HISTORY');
+                        if (isMobile) setIsNavExpanded(false);
+                    }}
                 />
             )}
 
@@ -143,6 +167,10 @@ const TaskModal: React.FC<TaskModalProps> = ({
                 onClose={onClose}
                 onOpenTask={onOpenTask}
                 updateScript={updateScript}
+                taskReviews={taskReviews}
+                hasUnacknowledgedRevision={hasUnacknowledgedRevision}
+                isAcknowledgingRevision={isAcknowledgingRevision}
+                onAcknowledgeRevision={handleAcknowledgeRevision}
             />
           </motion.div>
         </div>

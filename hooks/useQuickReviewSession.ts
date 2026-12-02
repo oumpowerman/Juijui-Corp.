@@ -63,6 +63,8 @@ const mapReviewRow = (r: any, authoritativeTask?: Task): ReviewSession | null =>
         feedbackCategories: r.feedback_categories || [],
         submissionAssetUrl: r.submission_asset_url,
         manualBonus: r.manual_bonus,
+        acknowledgedBy: Array.isArray(r.acknowledged_by) ? r.acknowledged_by : [],
+        acknowledgedAt: r.acknowledged_at ? new Date(r.acknowledged_at) : undefined,
         task: mergedTask
     };
 };

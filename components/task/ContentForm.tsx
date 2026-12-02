@@ -3,6 +3,7 @@ import { Task, Channel, User, MasterOption, ScriptSummary, Script, getChecklistG
 import { useContentForm } from '../../hooks/useContentForm';
 import { AlertTriangle, Trash2, Send, Loader2, Lock, Eye, Search, FileText, Check, X, Tag } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { emitRevisionUpdatedEvent } from '../../utils/revisionHelpers';
 import { useToast } from '../../context/ToastContext';
 import { useGlobalDialog } from '../../context/GlobalDialogContext';
 import TaskAssets from '../TaskAssets'; 
@@ -308,6 +309,7 @@ const ContentForm: React.FC<ContentFormProps> = ({
                 submission_asset_url: assets.length > 0 ? assets[assets.length - 1].url : null
             });
             if (reviewError) throw reviewError;
+            emitRevisionUpdatedEvent({ taskId: initialData.id });
 
             await supabase.from('task_logs').insert({
                 content_id: initialData.id,

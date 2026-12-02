@@ -63,6 +63,7 @@ const UnifiedBadgeRenderer: React.FC<{
   collapsed?: boolean;
 }> = ({ view, currentUser, collapsed }) => {
   const [count, setCount] = useState(() => sidebarBadgeManager.getCount(view));
+  const [isUrgent, setIsUrgent] = useState(() => sidebarBadgeManager.hasUrgentAlert(view));
 
   // Maintain the single unified Realtime WebSocket channel with reference counting
   useEffect(() => {
@@ -71,21 +72,33 @@ const UnifiedBadgeRenderer: React.FC<{
     return unregister;
   }, [currentUser?.id, currentUser?.role]);
 
-  // Subscribe to count updates for this specific view
+  // Subscribe to count and urgent state updates for this specific view
   useEffect(() => {
-    const unsubscribe = sidebarBadgeManager.subscribe(view, (newCount) => {
+    const syncState = (newCount: number) => {
       setCount(newCount);
+      setIsUrgent(sidebarBadgeManager.hasUrgentAlert(view));
+    };
+    const unsubscribe = sidebarBadgeManager.subscribe(view, syncState);
+    const unsubscribeGlobal = sidebarBadgeManager.subscribeGlobal(() => {
+      setIsUrgent(sidebarBadgeManager.hasUrgentAlert(view));
     });
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      unsubscribeGlobal();
+    };
   }, [view]);
 
   if (count <= 0) return null;
 
   let colorClass: string | undefined;
-  if (view === 'DASHBOARD') colorClass = 'bg-red-500';
+  if (view === 'DASHBOARD') colorClass = 'bg-red-500 shadow-red-500/30';
   if (view === 'WIKI') colorClass = 'bg-emerald-500';
   if (view === 'DUTY') colorClass = 'bg-amber-500 shadow-amber-500/30';
-  if (view === 'QUALITY_GATE') colorClass = 'bg-indigo-600 shadow-indigo-600/30';
+  if (view === 'QUALITY_GATE') {
+    colorClass = isUrgent
+      ? 'bg-red-500 shadow-red-500/40'
+      : 'bg-indigo-600 shadow-indigo-600/30';
+  }
 
   return <NotificationPill count={count} collapsed={collapsed} className={colorClass} />;
 };

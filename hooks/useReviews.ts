@@ -46,6 +46,8 @@ export const useReviews = () => {
                         feedbackCategories: r.feedback_categories || [],
                         submissionAssetUrl: r.submission_asset_url,
                         manualBonus: r.manual_bonus,
+                        acknowledgedBy: Array.isArray(r.acknowledged_by) ? r.acknowledged_by : [],
+                        acknowledgedAt: r.acknowledged_at ? new Date(r.acknowledged_at) : undefined,
                         task: {
                             id: sourceData.id,
                             title: sourceData.title,
@@ -112,6 +114,8 @@ export const useReviews = () => {
                 feedbackCategories: data.feedback_categories || [],
                 submissionAssetUrl: data.submission_asset_url,
                 manualBonus: data.manual_bonus,
+                acknowledgedBy: Array.isArray(data.acknowledged_by) ? data.acknowledged_by : [],
+                acknowledgedAt: data.acknowledged_at ? new Date(data.acknowledged_at) : undefined,
                 task: {
                     id: sourceData.id,
                     title: sourceData.title,

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronRight, ChevronDown, Activity, Layout, Truck, FileText, MessageSquare, Paperclip, History, Book } from 'lucide-react';
+import { ChevronRight, ChevronDown, Activity, Layout, Truck, FileText, MessageSquare, Paperclip, History, Book, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { TAB_CONFIGS } from './constants';
 
@@ -16,6 +16,9 @@ interface TaskModalNavProps {
     assetCount: number;
     subTaskCount?: number;
     commentCount?: number;
+    hasUnacknowledgedRevision?: boolean;
+    hasActiveRevision?: boolean;
+    revisionRound?: number;
 }
 
 const TaskModalNav: React.FC<TaskModalNavProps> = ({
@@ -30,7 +33,10 @@ const TaskModalNav: React.FC<TaskModalNavProps> = ({
     hasLinkedScript,
     assetCount,
     subTaskCount,
-    commentCount
+    commentCount,
+    hasUnacknowledgedRevision = false,
+    hasActiveRevision = false,
+    revisionRound
 }) => {
     return (
         <motion.div 
@@ -151,6 +157,36 @@ const TaskModalNav: React.FC<TaskModalNavProps> = ({
 
                         {/* PREMIUM MINI MARKERS (COLLAPSED NAVIGATION HUB) */}
                         <div className="flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2.5 py-0.5 rounded-full bg-slate-50/60 border border-slate-100/50 shadow-[inset_0_1px_2px_rgba(0,0,0,0.02)]">
+                            {hasActiveRevision && (
+                                <motion.button
+                                    type="button"
+                                    whileHover={{ scale: 1.05 }}
+                                    whileTap={{ scale: 0.96 }}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setViewMode('HISTORY');
+                                    }}
+                                    aria-label="เปิดแท็บประวัติเพื่อดูข้อความตีกลับ"
+                                    className={`relative flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md border cursor-pointer ${
+                                        hasUnacknowledgedRevision
+                                            ? 'bg-red-500 border-red-400 text-white shadow-sm shadow-red-500/30'
+                                            : 'bg-rose-50 border-rose-200 text-rose-600'
+                                    }`}
+                                    title={revisionRound ? `งานถูกตีกลับ Draft ${revisionRound} — กดเพื่อดูประวัติ` : 'งานถูกตีกลับ — กดเพื่อดูประวัติ'}
+                                >
+                                    <AlertTriangle className="w-3 h-3 stroke-[2.2px]" />
+                                    <span className="text-[9px] sm:text-[10px] font-bold leading-none">
+                                        {hasUnacknowledgedRevision ? 'ตีกลับ' : `แก้ D${revisionRound || ''}`}
+                                    </span>
+                                    {hasUnacknowledgedRevision && (
+                                        <span className="relative flex h-2 w-2 ml-0.5">
+                                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-80" />
+                                            <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
+                                        </span>
+                                    )}
+                                </motion.button>
+                            )}
+
                             {isContent && subTaskCount !== undefined && subTaskCount > 0 && (
                                 <motion.div 
                                     whileHover={{ scale: 1.05 }}
@@ -288,6 +324,23 @@ const TaskModalNav: React.FC<TaskModalNavProps> = ({
                                                 </span>
                                             )}
                                             
+                                            {tab.id === 'HISTORY' && hasUnacknowledgedRevision && (
+                                                <span
+                                                    className="relative flex h-2.5 w-2.5 ml-0.5 shrink-0"
+                                                    title="มีข้อความตีกลับที่ยังไม่ได้รับทราบ"
+                                                >
+                                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                                                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500 border border-white shadow-sm" />
+                                                </span>
+                                            )}
+
+                                            {tab.id === 'HISTORY' && !hasUnacknowledgedRevision && hasActiveRevision && (
+                                                <span
+                                                    className="inline-flex h-2 w-2 rounded-full bg-rose-400 ml-0.5 shrink-0"
+                                                    title="งานอยู่ในรอบแก้ไข"
+                                                />
+                                            )}
+
                                             {tab.count !== undefined && tab.count > 0 && (
                                                 <motion.span 
                                                     initial={{ scale: 0, y: 5 }}

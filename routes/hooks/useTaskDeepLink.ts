@@ -176,15 +176,17 @@ export function useTaskDeepLink({
     }
 
     const targetTaskId = searchParams.get('taskId') || searchParams.get('contentId') || searchParams.get('highlightTaskId') || searchParams.get('openTaskId');
-    if (targetTaskId && initialTaskOpenedRef.current !== targetTaskId) {
-      initialTaskOpenedRef.current = targetTaskId;
-      handleOpenTaskById(targetTaskId);
+    const targetTaskTab = searchParams.get('taskTab') || undefined;
+    const taskOpenSignature = targetTaskId ? `${targetTaskId}:${targetTaskTab || ''}` : null;
+    if (targetTaskId && initialTaskOpenedRef.current !== taskOpenSignature) {
+      initialTaskOpenedRef.current = taskOpenSignature;
+      handleOpenTaskById(targetTaskId, targetTaskTab);
 
       // Clean up URL parameters immediately so the URL stays clean without adding history
       setSearchParams((prev: any) => {
         const next = new URLSearchParams(prev);
         let changed = false;
-        ['taskId', 'contentId', 'highlightTaskId', 'openTaskId'].forEach(key => {
+        ['taskId', 'contentId', 'highlightTaskId', 'openTaskId', 'taskTab'].forEach(key => {
           if (next.has(key)) {
             next.delete(key);
             changed = true;
@@ -231,6 +233,7 @@ export function useTaskDeepLink({
         }
 
         const taskToOpen = params.get('openTaskId') || params.get('taskId') || params.get('contentId') || params.get('highlightTaskId');
+        const taskTabToOpen = params.get('taskTab') || undefined;
         const taskModalViews = new Set<string>(['ContentStock', 'DASHBOARD', 'QUALITY_GATE', 'CALENDAR']);
 
         if (targetView) {
@@ -238,8 +241,8 @@ export function useTaskDeepLink({
         }
 
         if (taskToOpen && (!targetView || taskModalViews.has(targetView))) {
-          initialTaskOpenedRef.current = taskToOpen;
-          handleOpenTaskById(taskToOpen);
+          initialTaskOpenedRef.current = `${taskToOpen}:${taskTabToOpen || ''}`;
+          handleOpenTaskById(taskToOpen, taskTabToOpen);
         }
       } catch (err) {
         console.warn('[useTaskDeepLink] Failed to parse SW notification URL:', err);

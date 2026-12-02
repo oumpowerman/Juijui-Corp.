@@ -31,7 +31,7 @@ export const CONTENT_FULL_SELECT_FIELDS = `
     shoot_date, shoot_location, shoot_time_start, shoot_time_end, shoot_notes,
     is_in_shoot_queue, is_soft_finished, sla_revert_count, local_path, drive_label, storage_hub_id,
     published_links, sub_checklist_progress, assets, is_penalized, last_penalized_at,
-    task_reviews(id, round, status, is_completed, scheduled_at, reviewer_id, feedback, content_id),
+    task_reviews(id, round, status, is_completed, scheduled_at, reviewer_id, feedback, feedback_categories, content_id),
     content_analytics(id, platform),
     sponsorship_details(is_sponsored, deal_value, requirements, payment_status, is_paid, invoice_url, client_id)
 `.replace(/\s+/g, ' ').trim();
@@ -41,7 +41,7 @@ export const TASK_FULL_SELECT_FIELDS = `
     assignee_ids, content_id, show_on_board, target_position, roadmap_id, 
     sla_revert_count, difficulty, assignee_type, estimated_hours, scheduled_time,
     caution, importance, assets, script_id, tags, is_penalized, last_penalized_at,
-    contents(title), task_reviews(id, round, status, is_completed, scheduled_at, reviewer_id, feedback, task_id)
+    contents(title), task_reviews(id, round, status, is_completed, scheduled_at, reviewer_id, feedback, feedback_categories, task_id)
 `.replace(/\s+/g, ' ').trim();
 
 /**
@@ -67,6 +67,9 @@ export const mapContentRowToTask = (data: any, isPartial = false): Task => {
             status: r.status as ReviewStatus,
             reviewerId: r.reviewer_id,
             feedback: r.feedback,
+            feedbackCategories: Array.isArray(r.feedback_categories) ? r.feedback_categories : [],
+            acknowledgedBy: Array.isArray(r.acknowledged_by) ? r.acknowledged_by : [],
+            acknowledgedAt: r.acknowledged_at ? new Date(r.acknowledged_at) : undefined,
             isCompleted: r.is_completed || false,
         }))
         : [];
@@ -169,6 +172,9 @@ export const mapTaskRowToTask = (data: any, isPartial = false): Task => {
             status: r.status as ReviewStatus,
             reviewerId: r.reviewer_id,
             feedback: r.feedback,
+            feedbackCategories: Array.isArray(r.feedback_categories) ? r.feedback_categories : [],
+            acknowledgedBy: Array.isArray(r.acknowledged_by) ? r.acknowledged_by : [],
+            acknowledgedAt: r.acknowledged_at ? new Date(r.acknowledged_at) : undefined,
             isCompleted: r.is_completed || false,
         }))
         : [];

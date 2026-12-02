@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Task, User, Channel, MasterOption, Script, TaskType } from '../../types';
+import { Task, User, Channel, MasterOption, Script, TaskType, ReviewSession } from '../../types';
 
 import TaskHistory from '../task/TaskHistory';
 import TaskComments from '../TaskComments';
@@ -36,6 +36,12 @@ interface TaskModalBodyProps {
     onClose: () => void;
     onOpenTask?: (task: Task, currentViewMode?: string) => void;
     updateScript: (id: string, updates: Partial<Script>) => Promise<any>;
+
+    // Revision Alert Sync
+    taskReviews?: ReviewSession[];
+    hasUnacknowledgedRevision?: boolean;
+    isAcknowledgingRevision?: boolean;
+    onAcknowledgeRevision?: () => Promise<void>;
 }
 
 const TaskModalBody: React.FC<TaskModalBodyProps> = ({
@@ -59,7 +65,11 @@ const TaskModalBody: React.FC<TaskModalBodyProps> = ({
     onDelete,
     onClose,
     onOpenTask,
-    updateScript
+    updateScript,
+    taskReviews,
+    hasUnacknowledgedRevision,
+    isAcknowledgingRevision,
+    onAcknowledgeRevision
 }) => {
     return (
         <div className="flex-1 overflow-hidden relative bg-white flex flex-col">
@@ -73,7 +83,16 @@ const TaskModalBody: React.FC<TaskModalBodyProps> = ({
                     className="flex-1 overflow-hidden flex flex-col h-full"
                 >
                     {viewMode === 'HISTORY' && taskData ? (
-                        <TaskHistory task={taskData} currentUser={currentUser} onSaveTask={onSave} />
+                        <TaskHistory
+                            task={taskData}
+                            currentUser={currentUser}
+                            users={users}
+                            reviews={taskReviews}
+                            hasUnacknowledgedRevision={hasUnacknowledgedRevision}
+                            isAcknowledgingRevision={isAcknowledgingRevision}
+                            onAcknowledgeRevision={onAcknowledgeRevision}
+                            onSaveTask={onSave}
+                        />
                     ) : viewMode === 'COMMENTS' && taskData && currentUser ? (
                         <div className="flex-1 overflow-hidden p-0 bg-gray-50">
                             <TaskComments taskId={taskData.id} taskType={taskData.type} currentUser={currentUser} />

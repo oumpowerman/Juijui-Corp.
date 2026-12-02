@@ -177,12 +177,19 @@ function resolveServerDeepLinkUrl(
         const supportsTaskModal = ['ContentStock', 'STOCK', 'DASHBOARD', 'ADMIN_DASHBOARD', 'CALENDAR'].includes(rawLink);
         if (relatedId && supportsTaskModal) {
             url += `&openTaskId=${encodeURIComponent(relatedId)}`;
+            const targetTaskTab = metadata?.taskTab || (metadata?.isRevisionAlert || metadata?.action === 'REVISE' || upperType === 'QC_REVISE' ? 'HISTORY' : null);
+            if (targetTaskTab) {
+                url += `&taskTab=${encodeURIComponent(String(targetTaskTab))}`;
+            }
         }
         return url;
     }
 
     if (relatedId && (!rawLink || rawLink === '/')) {
-        return `/?openTaskId=${encodeURIComponent(relatedId)}`;
+        const targetTaskTab = metadata?.taskTab || (metadata?.isRevisionAlert || metadata?.action === 'REVISE' || upperType === 'QC_REVISE' ? 'HISTORY' : null);
+        return targetTaskTab
+            ? `/?openTaskId=${encodeURIComponent(relatedId)}&taskTab=${encodeURIComponent(String(targetTaskTab))}`
+            : `/?openTaskId=${encodeURIComponent(relatedId)}`;
     }
 
     if (rawLink && rawLink.startsWith('/')) {
@@ -290,7 +297,9 @@ function isCategoryAllowedByPreferences(categoryOrType: string | undefined, pref
     if (
         normalized === 'NEW_ASSIGNMENT' ||
         normalized === 'APPROVAL_REQ' ||
-        normalized === 'QC_REQUEST'
+        normalized === 'QC_REQUEST' ||
+        normalized === 'QC_REVISE' ||
+        normalized === 'REVIEW_REVISE'
     ) {
         return prefs.newAssignments !== false;
     }

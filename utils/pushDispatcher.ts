@@ -6,6 +6,7 @@ export type PushCategory =
     | 'NEW_ASSIGNMENT'
     | 'APPROVAL_REQ'
     | 'QC_REQUEST'
+    | 'QC_REVISE'
     | 'DEADLINE_REQ'
     | 'UPCOMING_DEADLINE'
     | 'REVIEW'
@@ -132,12 +133,19 @@ export function buildNotificationDeepLink(
         const supportsTaskModal = ['ContentStock', 'STOCK', 'DASHBOARD', 'ADMIN_DASHBOARD', 'CALENDAR'].includes(rawLink);
         if (relatedId && supportsTaskModal) {
             url += `&openTaskId=${encodeURIComponent(relatedId)}`;
+            const targetTaskTab = metadata?.taskTab || (metadata?.isRevisionAlert || metadata?.action === 'REVISE' || upperType === 'QC_REVISE' ? 'HISTORY' : null);
+            if (targetTaskTab) {
+                url += `&taskTab=${encodeURIComponent(String(targetTaskTab))}`;
+            }
         }
         return url;
     }
 
     if (relatedId && (!rawLink || rawLink === '/')) {
-        return `/?openTaskId=${encodeURIComponent(relatedId)}`;
+        const targetTaskTab = metadata?.taskTab || (metadata?.isRevisionAlert || metadata?.action === 'REVISE' || upperType === 'QC_REVISE' ? 'HISTORY' : null);
+        return targetTaskTab
+            ? `/?openTaskId=${encodeURIComponent(relatedId)}&taskTab=${encodeURIComponent(String(targetTaskTab))}`
+            : `/?openTaskId=${encodeURIComponent(relatedId)}`;
     }
 
     if (rawLink && rawLink.startsWith('/')) {

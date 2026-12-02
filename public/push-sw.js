@@ -106,12 +106,19 @@ function resolveNotificationTargetUrl(rawUrl, data) {
     const supportsTaskModal = ['ContentStock', 'STOCK', 'DASHBOARD', 'ADMIN_DASHBOARD', 'CALENDAR'].includes(rawUrl);
     if (relatedId && supportsTaskModal) {
       resolved += `&openTaskId=${encodeURIComponent(relatedId)}`;
+      const targetTaskTab = data?.metadata?.taskTab || (data?.metadata?.isRevisionAlert || data?.metadata?.action === 'REVISE' || notifType === 'QC_REVISE' ? 'HISTORY' : null);
+      if (targetTaskTab) {
+        resolved += `&taskTab=${encodeURIComponent(String(targetTaskTab))}`;
+      }
     }
     return resolved;
   }
 
   if (relatedId && (!rawUrl || rawUrl === '/')) {
-    return `/?openTaskId=${encodeURIComponent(relatedId)}`;
+    const targetTaskTab = data?.metadata?.taskTab || (data?.metadata?.isRevisionAlert || data?.metadata?.action === 'REVISE' || notifType === 'QC_REVISE' ? 'HISTORY' : null);
+    return targetTaskTab
+      ? `/?openTaskId=${encodeURIComponent(relatedId)}&taskTab=${encodeURIComponent(String(targetTaskTab))}`
+      : `/?openTaskId=${encodeURIComponent(relatedId)}`;
   }
 
   if (typeof rawUrl === 'string' && (rawUrl.startsWith('/') || rawUrl.startsWith('http'))) {

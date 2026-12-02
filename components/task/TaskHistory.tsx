@@ -1,26 +1,45 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Task, TaskLog, User } from '../../types';
+import { Task, TaskLog, User, ReviewSession } from '../../types';
 import { supabase } from '../../lib/supabase';
 import { format } from 'date-fns';
-import { History, Loader2, FileCheck, Calendar, Clock, Activity, Download, Filter, Users, HardDrive } from 'lucide-react';
+import { History, Loader2, FileCheck, Calendar, Clock, Activity, Download, Filter, Users, HardDrive, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useGlobalDialog } from '../../context/GlobalDialogContext';
 import TimePickerModal from '../ui/TimePickerModal';
 import DatePickerModal, { formatDisplayDate } from '../ui/DatePickerModal';
+import { emitRevisionUpdatedEvent, isReviewAcknowledgedByUser } from '../../utils/revisionHelpers';
 
 interface TaskHistoryProps {
     task: Task;
     currentUser?: User;
+    users?: User[];
+    reviews?: ReviewSession[];
+    hasUnacknowledgedRevision?: boolean;
+    isAcknowledgingRevision?: boolean;
+    onAcknowledgeRevision?: () => Promise<void>;
     onSaveTask: (task: Task) => void; 
 }
 
 type AuditFilterCategory = 'ALL' | 'STATUS_QC' | 'PEOPLE' | 'DATES' | 'FILES_STORAGE';
 
-const TaskHistory: React.FC<TaskHistoryProps> = ({ task, currentUser, onSaveTask }) => {
+const TaskHistory: React.FC<TaskHistoryProps> = ({
+    task,
+    currentUser,
+    users = [],
+    reviews: liveReviews,
+    hasUnacknowledgedRevision = false,
+    isAcknowledgingRevision = false,
+    onAcknowledgeRevision,
+    onSaveTask
+}) => {
     const { showAlert } = useGlobalDialog();
     const [logs, setLogs] = useState<TaskLog[]>([]);
     const [isLoadingLogs, setIsLoadingLogs] = useState(false);
     const [activeFilter, setActiveFilter] = useState<AuditFilterCategory>('ALL');
+    const displayReviews = useMemo(
+        () => (liveReviews && liveReviews.length > 0 ? liveReviews : task.reviews || []),
+        [liveReviews, task.reviews]
+    );
     
     // Booking State (Manual Booking)
     const [bookingRound, setBookingRound] = useState(1);
@@ -180,6 +199,7 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ task, currentUser, onSaveTask
             });
 
             onSaveTask({ ...task, status: 'FEEDBACK' });
+            emitRevisionUpdatedEvent({ taskId: task.id });
             showAlert(`จองคิวตรวจ Draft ${resolvedRound} เรียบร้อย!`, 'สำเร็จ');
         } catch (e) {
             showAlert('จองคิวไม่สำเร็จ', 'ข้อผิดพลาด');
@@ -334,14 +354,21 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ task, currentUser, onSaveTask
                 <div className="relative pl-6 space-y-8">
                     <div className="absolute left-[11px] top-2 bottom-2 w-[2px] bg-purple-100 rounded-full"></div>
 
-                    {task.reviews?.length === 0 && (
+                    {displayReviews.length === 0 && (
                         <div className="text-center py-4 text-gray-400 bg-gray-50 rounded-xl border border-dashed border-gray-200">
                             ยังไม่มีประวัติการส่งตรวจ
                         </div>
                     )}
                     
-                    {task.reviews?.slice().reverse().map((review, index) => {
+                    {displayReviews.slice().reverse().map((review, index) => {
                         const isLatest = index === 0;
+                        const isLatestRevise = isLatest && review.status === 'REVISE';
+                        const reviewer = review.reviewerId ? users.find(u => u.id === review.reviewerId) : undefined;
+                        const ackUserNames = (review.acknowledgedBy || [])
+                            .map(uid => users.find(u => u.id === uid)?.name?.split(' ')[0])
+                            .filter(Boolean) as string[];
+                        const currentUserAcked = isReviewAcknowledgedByUser(review, currentUser?.id);
+
                         return (
                             <div key={review.id} className="relative">
                                 <div className={`absolute -left-[21px] top-4 w-4 h-4 rounded-full border-2 border-white shadow-sm z-10 ${
@@ -352,13 +379,30 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ task, currentUser, onSaveTask
                                     {isLatest && <div className="absolute inset-0 rounded-full animate-ping opacity-75 bg-inherit"></div>}
                                 </div>
 
-                                <div className={`p-4 rounded-2xl border transition-all ${isLatest ? 'bg-white border-purple-200 shadow-md transform scale-[1.01]' : 'bg-gray-50 border-gray-100 opacity-80'}`}>
-                                    <div className="flex justify-between items-start mb-2">
+                                <div className={`p-4 rounded-2xl border transition-all ${
+                                    isLatestRevise
+                                        ? hasUnacknowledgedRevision
+                                            ? 'bg-red-50/60 border-red-300 shadow-md ring-2 ring-red-200/70'
+                                            : 'bg-rose-50/40 border-rose-200 shadow-sm'
+                                        : isLatest
+                                            ? 'bg-white border-purple-200 shadow-md'
+                                            : 'bg-gray-50 border-gray-100 opacity-85'
+                                }`}>
+                                    <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
                                         <div className="flex flex-col">
-                                            <span className={`text-xs font-bold uppercase tracking-wider mb-1 ${isLatest ? 'text-purple-600' : 'text-gray-500'}`}>
-                                                รอบที่ {review.round}
-                                            </span>
-                                            <div className="flex items-center text-sm font-bold text-gray-800">
+                                            <div className="flex items-center gap-2 mb-1">
+                                                <span className={`text-xs font-bold uppercase tracking-wider ${
+                                                    isLatestRevise ? 'text-red-600' : isLatest ? 'text-purple-600' : 'text-gray-500'
+                                                }`}>
+                                                    รอบที่ {review.round} (Draft {review.round})
+                                                </span>
+                                                {isLatestRevise && hasUnacknowledgedRevision && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-red-600 text-white">
+                                                        <AlertTriangle className="w-3 h-3" /> ข้อความตีกลับล่าสุด
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="flex items-center flex-wrap gap-y-1 text-xs sm:text-sm font-bold text-gray-800 tabular-nums">
                                                 <Calendar className="w-4 h-4 mr-1.5 text-gray-400" />
                                                 {format(review.scheduledAt, 'd MMM yyyy')}
                                                 <span className="text-gray-300 mx-2">|</span>
@@ -369,7 +413,7 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ task, currentUser, onSaveTask
                                         
                                         <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
                                             review.status === 'PASSED' ? 'bg-green-50 text-green-700 border-green-200' :
-                                            review.status === 'REVISE' ? 'bg-red-50 text-red-700 border-red-200' :
+                                            review.status === 'REVISE' ? 'bg-red-100 text-red-700 border-red-200' :
                                             'bg-yellow-50 text-yellow-700 border-yellow-200'
                                         }`}>
                                             {review.status === 'PASSED' ? 'ผ่านแล้ว ✅' :
@@ -378,10 +422,81 @@ const TaskHistory: React.FC<TaskHistoryProps> = ({ task, currentUser, onSaveTask
                                         </span>
                                     </div>
 
+                                    {reviewer && (
+                                        <div className="flex items-center gap-2 mt-2">
+                                            {reviewer.avatarUrl ? (
+                                                <img
+                                                    src={reviewer.avatarUrl}
+                                                    alt={reviewer.name}
+                                                    className="w-5 h-5 rounded-full object-cover border border-white shadow-2xs"
+                                                />
+                                            ) : (
+                                                <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-600">
+                                                    {reviewer.name.charAt(0)}
+                                                </div>
+                                            )}
+                                            <span className="text-xs font-semibold text-slate-600">
+                                                ผู้ตรวจ: {reviewer.name}
+                                            </span>
+                                        </div>
+                                    )}
+
+                                    {review.feedbackCategories && review.feedbackCategories.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5 mt-2.5">
+                                            {review.feedbackCategories.map((cat) => (
+                                                <span
+                                                    key={cat}
+                                                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white text-rose-700 border border-rose-200"
+                                                >
+                                                    {cat}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+
                                     {review.feedback && (
-                                        <div className="mt-3 bg-white p-3 rounded-xl border-l-4 border-red-200 shadow-sm text-sm text-gray-700 relative">
-                                            <p className="font-bold text-red-500 text-[10px] uppercase mb-1">Feedback:</p>
-                                            "{review.feedback}"
+                                        <div className={`mt-3 bg-white p-3.5 rounded-xl border-l-4 shadow-sm text-sm text-gray-800 relative whitespace-pre-wrap break-words ${
+                                            review.status === 'REVISE' ? 'border-red-500' : 'border-purple-200'
+                                        }`}>
+                                            <p className="font-bold text-red-600 text-[11px] uppercase mb-1">
+                                                ข้อความตีกลับ / Feedback:
+                                            </p>
+                                            &ldquo;{review.feedback}&rdquo;
+                                        </div>
+                                    )}
+
+                                    {isLatestRevise && (
+                                        <div className="mt-3 pt-3 border-t border-red-200/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                            <div className="text-xs text-slate-600 flex items-center gap-1.5 flex-wrap">
+                                                {currentUserAcked || ackUserNames.length > 0 ? (
+                                                    <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                                        {ackUserNames.length > 0
+                                                            ? `รับทราบแล้ว: ${ackUserNames.join(', ')}`
+                                                            : 'คุณกดรับทราบข้อความตีกลับแล้ว'}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-rose-600 font-semibold">
+                                                        กดรับทราบเพื่อล้างจุดแดงแจ้งเตือน หรือส่งงานตรวจรอบใหม่เมื่อแก้ไขเสร็จ
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            {hasUnacknowledgedRevision && onAcknowledgeRevision && (
+                                                <button
+                                                    type="button"
+                                                    disabled={isAcknowledgingRevision}
+                                                    onClick={onAcknowledgeRevision}
+                                                    className="min-h-[40px] sm:min-h-[36px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0"
+                                                >
+                                                    {isAcknowledgingRevision ? (
+                                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                    ) : (
+                                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                                    )}
+                                                    <span>รับทราบข้อความตีกลับ</span>
+                                                </button>
+                                            )}
                                         </div>
                                     )}
                                 </div>

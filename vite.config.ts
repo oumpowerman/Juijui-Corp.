@@ -89,6 +89,8 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_GOOGLE_CLIENT_ID': JSON.stringify(env.VITE_GOOGLE_CLIENT_ID || env.GOOGLE_CLIENT_ID || ''),
       'import.meta.env.VITE_GOOGLE_PICKER_API_KEY': JSON.stringify(env.VITE_GOOGLE_PICKER_API_KEY || env.GOOGLE_PICKER_API_KEY || env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || ''),
       'import.meta.env.VITE_GEMINI_API_KEY': JSON.stringify(env.VITE_GEMINI_API_KEY || env.GEMINI_API_KEY || ''),
+      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || ''),
+      'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || '')
     },
     resolve: {
       dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
@@ -113,27 +115,17 @@ export default defineConfig(({ mode }) => {
       host: '0.0.0.0',
       port: 3000,
       strictPort: true,
-      hmr: false,
       allowedHosts: true
     },
     build: {
       outDir: 'dist',
       sourcemap: false,
-      minify: 'esbuild',
-      reportCompressedSize: false,
-      chunkSizeWarningLimit: 1600,
       rollupOptions: {
-        maxParallelFileOps: 5,
         output: {
           manualChunks(id) {
-            if (!id.includes('node_modules')) return;
-            if (id.includes('framer-motion')) return 'vendor-motion';
-            if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
-            if (id.includes('@tiptap') || id.includes('yjs') || id.includes('prosemirror')) return 'vendor-editor';
-            if (id.includes('@supabase')) return 'vendor-supabase';
-            if (id.includes('xlsx') || id.includes('papaparse')) return 'vendor-sheet';
-            if (id.includes('lucide-react') || id.includes('react-icons')) return 'vendor-icons';
-            if (id.includes('date-fns')) return 'vendor-date';
+            if (id.includes('node_modules')) {
+              return 'vendor';
+            }
           }
         }
       }

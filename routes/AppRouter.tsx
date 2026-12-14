@@ -310,7 +310,7 @@ const AppRouterInner: React.FC<AppRouterProps> = ({ user, onManagerReadyChange }
                   duration: 0.25, 
                   ease: "easeInOut"
                 }}
-                className={`flex flex-col w-full min-w-0 max-w-full ${['CHAT', 'CALENDAR'].includes(currentView) ? 'h-full min-h-0 flex-1' : 'min-h-full'}`}
+                className={`flex flex-col w-full min-w-0 max-w-full ${['CHAT', 'CALENDAR', 'PROJECT_CALENDAR'].includes(currentView) ? 'h-full min-h-0 flex-1' : 'min-h-full'}`}
               >
                 <ViewRouteRegistry
                   currentView={currentView}

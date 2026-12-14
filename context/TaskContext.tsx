@@ -5,9 +5,13 @@ import { addMonths, endOfMonth, format } from 'date-fns';
 import { getActiveOrgIdSync, getOrgChannelName } from '../lib/tenantStorage';
 import {
     CONTENT_SUMMARY_FIELDS,
+    CONTENT_SUMMARY_FIELDS_LEGACY,
     TASK_SUMMARY_FIELDS,
+    TASK_SUMMARY_FIELDS_LEGACY,
     CONTENT_FULL_SELECT_FIELDS,
+    CONTENT_FULL_SELECT_FIELDS_LEGACY,
     TASK_FULL_SELECT_FIELDS,
+    TASK_FULL_SELECT_FIELDS_LEGACY,
     mapContentRowToTask,
     mapTaskRowToTask
 } from '../lib/taskSchema';
@@ -75,6 +79,39 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // In-memory cache & in-flight deduplication for fetchCompletedTasks to prevent repeated DONE scans
     const completedFetchCacheRef = useRef<Map<string, number>>(new Map());
     const completedInFlightRef = useRef<Set<string>>(new Set());
+    const hasTaskProjectIdColumnRef = useRef<boolean>(true);
+    const hasContentProjectIdColumnRef = useRef<boolean>(true);
+
+    const isMissingProjectIdError = (err: { code?: string; message?: string } | null | undefined): boolean => {
+        if (!err) return false;
+        return (
+            err.code === '42703' ||
+            err.code === 'PGRST204' ||
+            Boolean(
+                err.message &&
+                    (err.message.includes('project_id') ||
+                        err.message.includes('phase_id') ||
+                        err.message.includes('depends_on_task_id') ||
+                        err.message.includes('is_milestone') ||
+                        err.message.includes('workstream') ||
+                        err.message.includes('checklist_items'))
+            )
+        );
+    };
+
+    const getTaskSelectFields = useCallback((full: boolean): string => {
+        if (hasTaskProjectIdColumnRef.current) {
+            return full ? TASK_FULL_SELECT_FIELDS : TASK_SUMMARY_FIELDS;
+        }
+        return full ? TASK_FULL_SELECT_FIELDS_LEGACY : TASK_SUMMARY_FIELDS_LEGACY;
+    }, []);
+
+    const getContentSelectFields = useCallback((full: boolean): string => {
+        if (hasContentProjectIdColumnRef.current) {
+            return full ? CONTENT_FULL_SELECT_FIELDS : CONTENT_SUMMARY_FIELDS;
+        }
+        return full ? CONTENT_FULL_SELECT_FIELDS_LEGACY : CONTENT_SUMMARY_FIELDS_LEGACY;
+    }, []);
 
     // 🚀 FIX ISSUE 4: Local Caching scoped by activeOrgId to mitigate range expansion delays
     useEffect(() => {
@@ -151,42 +188,62 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const currentOrgId = getActiveOrgIdSync();
 
         try {
-            let contentsQuery = supabase
-                .from('contents')
-                .select(forceFull ? CONTENT_FULL_SELECT_FIELDS : CONTENT_SUMMARY_FIELDS)
-                .eq('org_id', currentOrgId);
+            const buildContentsQuery = (selectFields: string) =>
+                supabase
+                    .from('contents')
+                    .select(selectFields)
+                    .eq('org_id', currentOrgId);
             
-            let tasksQuery = supabase
-                .from('tasks')
-                .select(forceFull ? TASK_FULL_SELECT_FIELDS : TASK_SUMMARY_FIELDS)
-                .eq('org_id', currentOrgId);
+            const buildTasksQuery = (selectFields: string) => {
+                let q = supabase
+                    .from('tasks')
+                    .select(selectFields)
+                    .eq('org_id', currentOrgId);
+                if (!isAllLoaded) {
+                    q = q
+                        .or(`and(content_id.is.null,created_at.gte.${stockLimitStr}),and(end_date.gte.${startStr},start_date.lte.${endStr})`)
+                        .or('content_id.is.null,show_on_board.eq.true');
+                } else {
+                    q = q.or('content_id.is.null,show_on_board.eq.true');
+                }
+                return q.neq('status', 'DONE');
+            };
 
-            if (!isAllLoaded) {
-                // Optimized query: (Unscheduled AND completed/approved status) OR (Scheduled within date range)
-                contentsQuery = contentsQuery.or(`and(is_unscheduled.eq.true,status.ilike.*done*),and(is_unscheduled.eq.true,status.ilike.*approve*),and(is_unscheduled.eq.false,end_date.gte.${startStr},start_date.lte.${endStr})`);
-                tasksQuery = tasksQuery.or(`and(content_id.is.null,created_at.gte.${stockLimitStr}),and(end_date.gte.${startStr},start_date.lte.${endStr})`).or('content_id.is.null,show_on_board.eq.true');
-            } else {
-                tasksQuery = tasksQuery.or('content_id.is.null,show_on_board.eq.true');
-            }
+            const buildRecentDoneQuery = (selectFields: string) =>
+                supabase
+                    .from('tasks')
+                    .select(selectFields)
+                    .eq('org_id', currentOrgId)
+                    .eq('status', 'DONE')
+                    .order('end_date', { ascending: false })
+                    .limit(80);
 
-            // 🚀 STAGE 1: Exclude standard DONE tasks from the main date range sweep
-            tasksQuery = tasksQuery.neq('status', 'DONE');
-
-            // 🚀 STAGE 2: Single consolidated query for recent DONE tasks in the organization (replaces N+1 per-member queries)
-            const recentDoneQuery = supabase
-                .from('tasks')
-                .select(forceFull ? TASK_FULL_SELECT_FIELDS : TASK_SUMMARY_FIELDS)
-                .eq('org_id', currentOrgId)
-                .eq('status', 'DONE')
-                .order('end_date', { ascending: false })
-                .limit(80);
+            const contentSelect = getContentSelectFields(forceFull);
+            const taskSelect = getTaskSelectFields(forceFull);
 
             // 🚀 STAGE 3: Concurrent Fetching (Promise.all with 3 queries instead of 20+)
-            const [contentsResult, tasksResult, doneResult] = await Promise.all([
-                contentsQuery,
-                tasksQuery,
-                recentDoneQuery
+            let [contentsResult, tasksResult, doneResult] = await Promise.all([
+                buildContentsQuery(contentSelect),
+                buildTasksQuery(taskSelect),
+                buildRecentDoneQuery(taskSelect)
             ]);
+
+            if (hasContentProjectIdColumnRef.current && isMissingProjectIdError(contentsResult.error)) {
+                hasContentProjectIdColumnRef.current = false;
+                contentsResult = await buildContentsQuery(getContentSelectFields(forceFull));
+            }
+
+            if (
+                hasTaskProjectIdColumnRef.current &&
+                (isMissingProjectIdError(tasksResult.error) || isMissingProjectIdError(doneResult.error))
+            ) {
+                hasTaskProjectIdColumnRef.current = false;
+                const legacySelect = getTaskSelectFields(forceFull);
+                [tasksResult, doneResult] = await Promise.all([
+                    buildTasksQuery(legacySelect),
+                    buildRecentDoneQuery(legacySelect)
+                ]);
+            }
 
             let newTasks: Task[] = [];
             
@@ -240,27 +297,35 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
         completedInFlightRef.current.add(cacheKey);
         setIsFetching(true);
         try {
-            let query = supabase
-                .from('tasks')
-                .select(TASK_SUMMARY_FIELDS)
-                .eq('org_id', currentOrgId)
-                .eq('status', 'DONE');
+            const buildCompletedQuery = (selectFields: string) => {
+                let q = supabase
+                    .from('tasks')
+                    .select(selectFields)
+                    .eq('org_id', currentOrgId)
+                    .eq('status', 'DONE');
 
-            if (params?.userId) {
-                query = query.contains('assignee_ids', [params.userId]);
-            }
-            if (params?.startDate) {
-                query = query.gte('end_date', params.startDate.toISOString());
-            }
-            if (params?.endDate) {
-                query = query.lte('start_date', params.endDate.toISOString());
-            }
+                if (params?.userId) {
+                    q = q.contains('assignee_ids', [params.userId]);
+                }
+                if (params?.startDate) {
+                    q = q.gte('end_date', params.startDate.toISOString());
+                }
+                if (params?.endDate) {
+                    q = q.lte('start_date', params.endDate.toISOString());
+                }
 
-            query = query
-                .order('end_date', { ascending: false })
-                .limit(limitVal);
+                return q
+                    .order('end_date', { ascending: false })
+                    .limit(limitVal);
+            };
 
-            const { data, error } = await query;
+            let { data, error } = await buildCompletedQuery(getTaskSelectFields(false));
+            if (hasTaskProjectIdColumnRef.current && isMissingProjectIdError(error)) {
+                hasTaskProjectIdColumnRef.current = false;
+                const retry = await buildCompletedQuery(getTaskSelectFields(false));
+                data = retry.data;
+                error = retry.error;
+            }
             if (error) throw error;
 
             completedFetchCacheRef.current.set(cacheKey, Date.now());
@@ -321,13 +386,23 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const attemptFetch = async (targetType: TaskType): Promise<Task | null> => {
             const table = targetType === 'TASK' ? 'tasks' : 'contents';
-            const fullFields = targetType === 'TASK' ? TASK_FULL_SELECT_FIELDS : CONTENT_FULL_SELECT_FIELDS;
-            const summaryFields = targetType === 'TASK' ? TASK_SUMMARY_FIELDS : CONTENT_SUMMARY_FIELDS;
+            const fullFields = targetType === 'TASK' ? getTaskSelectFields(true) : getContentSelectFields(true);
             try {
                 let { data, error } = await supabase.from(table).select(fullFields).eq('id', id).maybeSingle();
+                if (targetType === 'TASK' && hasTaskProjectIdColumnRef.current && isMissingProjectIdError(error)) {
+                    hasTaskProjectIdColumnRef.current = false;
+                    const legacyRetry = await supabase.from(table).select(getTaskSelectFields(true)).eq('id', id).maybeSingle();
+                    data = legacyRetry.data;
+                    error = legacyRetry.error;
+                } else if (targetType === 'CONTENT' && hasContentProjectIdColumnRef.current && isMissingProjectIdError(error)) {
+                    hasContentProjectIdColumnRef.current = false;
+                    const legacyRetry = await supabase.from(table).select(getContentSelectFields(true)).eq('id', id).maybeSingle();
+                    data = legacyRetry.data;
+                    error = legacyRetry.error;
+                }
                 if (error) {
                     console.warn(`[TaskContext] Error with full fields for ${targetType}, retrying with summary fields:`, error.message);
-                    const retry = await supabase.from(table).select(summaryFields).eq('id', id).maybeSingle();
+                    const retry = await supabase.from(table).select(targetType === 'TASK' ? getTaskSelectFields(false) : getContentSelectFields(false)).eq('id', id).maybeSingle();
                     if (!retry.error && retry.data) {
                         data = retry.data;
                     }
@@ -446,7 +521,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const fetchAndMergeType = async (ids: string[], type: 'TASK' | 'CONTENT') => {
                 if (ids.length === 0) return;
                 const table = type === 'TASK' ? 'tasks' : 'contents';
-                const selectFields = type === 'TASK' ? TASK_FULL_SELECT_FIELDS : CONTENT_FULL_SELECT_FIELDS;
+                const selectFields = type === 'TASK' ? getTaskSelectFields(true) : getContentSelectFields(true);
                 const hydratedTasks: Task[] = [];
 
                 for (let i = 0; i < ids.length; i += BATCH_LIMIT) {
@@ -455,7 +530,24 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     if (currentOrgId) {
                         query = query.eq('org_id', currentOrgId);
                     }
-                    const { data } = await query;
+                    let { data, error } = await query;
+                    if (type === 'TASK' && hasTaskProjectIdColumnRef.current && isMissingProjectIdError(error)) {
+                        hasTaskProjectIdColumnRef.current = false;
+                        let legacyQuery = supabase.from(table).select(getTaskSelectFields(true)).in('id', chunkIds);
+                        if (currentOrgId) {
+                            legacyQuery = legacyQuery.eq('org_id', currentOrgId);
+                        }
+                        const retry = await legacyQuery;
+                        data = retry.data;
+                    } else if (type === 'CONTENT' && hasContentProjectIdColumnRef.current && isMissingProjectIdError(error)) {
+                        hasContentProjectIdColumnRef.current = false;
+                        let legacyQuery = supabase.from(table).select(getContentSelectFields(true)).in('id', chunkIds);
+                        if (currentOrgId) {
+                            legacyQuery = legacyQuery.eq('org_id', currentOrgId);
+                        }
+                        const retry = await legacyQuery;
+                        data = retry.data;
+                    }
                     if (Array.isArray(data)) {
                         data.forEach((row: any) => {
                             hydratedTasks.push(mapSupabaseToTask(row, type));

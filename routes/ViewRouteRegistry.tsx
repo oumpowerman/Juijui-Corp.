@@ -6,6 +6,7 @@ import UltimateWorkroomView from '../components/dashboard/member/UltimateWorkroo
 
 // --- LAZY LOAD SECONDARY PAGES WITH AUTO-RETRY ---
 const CalendarView = lazyWithRetry(() => import('../components/CalendarView'), 'CalendarView');
+const ProjectCalendarView = lazyWithRetry(() => import('../components/project-calendar/ProjectCalendarView'), 'ProjectCalendarView');
 const TeamView = lazyWithRetry(() => import('../components/TeamView'), 'TeamView');
 const TeamChat = lazyWithRetry(() => import('../components/TeamChat'), 'TeamChat');
 const ScriptHubView = lazyWithRetry(() => import('../components/script/ScriptHubView'), 'ScriptHubView');
@@ -265,6 +266,22 @@ export const ViewRouteRegistry: React.FC<ViewRouteRegistryProps> = ({
                 isWorkboxOpen={isWorkboxOpen}
                 onSaveTask={handleSaveTask}
                 onDeleteTask={handleDeleteTask}
+              />
+            );
+          case 'PROJECT_CALENDAR':
+            return (
+              <ProjectCalendarView
+                tasks={tasks}
+                channels={channels}
+                users={allUsers || users || activeUsers}
+                currentUser={currentUserProfile}
+                masterOptions={masterOptions}
+                onSelectTask={handleEditTask}
+                onSaveTask={handleSaveTask}
+                onDeleteTask={handleDeleteTask}
+                onDelayTask={(tid, date, reason) => handleDelayTask(tid, date, reason, currentUserProfile.id)}
+                onRangeChange={checkAndExpandRange}
+                isFetching={isTaskFetching}
               />
             );
           case 'TEAM':

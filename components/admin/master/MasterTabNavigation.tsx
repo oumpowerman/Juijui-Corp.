@@ -32,6 +32,8 @@ export const MASTER_META: Record<string, MasterTabMeta> = {
     STATUS: { label: 'Content Status', icon: Activity, desc: 'สถานะของงานวิดีโอ/คอนเทนต์ (เช่น Idea, Script, Shoot)', group: 'WORKFLOW' },
     TASK_STATUS: { label: 'Task Status', icon: CheckSquare, desc: 'สถานะของงานทั่วไป (เช่น To Do, Doing, Done)', group: 'WORKFLOW' },
     PROJECT_TYPE: { label: 'Project Type', icon: Flag, desc: 'ประเภทของโปรเจกต์ (เช่น Internal, Sponsor, Collab) ใช้แยกกลุ่มรายได้', group: 'WORKFLOW' },
+    PROJECT_WORKSTREAM: { label: 'Project Workstreams', icon: Layers, desc: 'สายงานโปรเจกต์ (Physical Product, R&D, โรงงาน, อย., Dev, QA, Content) กำหนดชื่อและสีเองได้', group: 'WORKFLOW' },
+    PROJECT_CHECKLIST_PRESET: { label: 'Checklist Presets', icon: CheckSquare, desc: 'ชุดเช็กลิสต์สำเร็จรูปสำหรับงานโปรเจกต์ (เช่น ตรวจตัวอย่าง, ตรวจ Die-cut, QC, เทสจ่ายเงิน)', group: 'WORKFLOW' },
     TAG_PRESET: { label: 'Tag Presets', icon: Tag, desc: 'ป้ายกำกับด่วน (เช่น #Urgent, #Rerun) ให้ทีมกดเลือกได้เลยไม่ต้องพิมพ์', group: 'WORKFLOW' },
     EVENT_TYPE: { label: 'Calendar Events', icon: Calendar, desc: 'ประเภทของ Highlight วันที่ในปฏิทิน (เช่น วันหยุด, วันออกกอง)', group: 'WORKFLOW' },
     YEARLY: { label: 'Yearly Holidays', icon: CalendarDays, desc: 'วันหยุดประจำปี (กำหนดครั้งเดียว แสดงทุกปี)', group: 'WORKFLOW' },

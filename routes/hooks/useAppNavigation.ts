@@ -51,7 +51,7 @@ export function useAppNavigation({
 
       group.items.forEach(item => {
         // ตรวจสอบว่าเมนูนี้ถูกเปิดใช้งาน (หรือถ้าไม่มี Config ให้ถือว่าเปิดทั้งหมดเป็น Default)
-        const isActive = activeViews.length === 0 || activeViews.includes(item.view) || item.view === 'COMPANY_CHECKLIST';
+        const isActive = activeViews.length === 0 || activeViews.includes(item.view) || item.view === 'COMPANY_CHECKLIST' || item.view === 'PROJECT_CALENDAR';
         if (isActive) {
           views.push(item.view);
         }

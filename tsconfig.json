@@ -26,7 +26,7 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-    },
-  "include": ["global.d.ts", "**/*.ts", "**/*.tsx", "components/ChannelFormModal.tsx", "components/script/useScriptHubActions.ts", "components/content-stock/stock/StockHeader.tsx", "config/brand.ts", "components/leaderboard/d", "components/attendance/race-parts/mode-2d/RaceTrack2DDino.tsx", "components/ui/OptionSelectionModal.tsx", "components/attendance/leave-request/form-inputs/FixedOvertimeInputs.tsx", "components/roadmap/RoadmapMiniToolbar.tsx"],
-  "exclude": ["node_modules", "dist", "build", "supabase"]
+  },
+  "include": ["global.d.ts", "**/*.ts", "**/*.tsx"],
+  "exclude": ["node_modules", "dist", "build", "supabase", "server", "server.ts", "api", "vite.config.ts", ".aistudio"]
 }

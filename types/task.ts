@@ -24,6 +24,29 @@ export type ReviewStatus = 'PENDING' | 'PASSED' | 'REVISE' | 'EXPIRED';
 export type AssigneeType = 'TEAM' | 'INDIVIDUAL';
 export type FilterType = 'STATUS' | 'FORMAT' | 'CHANNEL' | 'PILLAR' | 'CATEGORY' | 'ASSIGNEE';
 
+export type BuiltInProjectWorkstream =
+    | 'GENERAL'
+    | 'BRAND_DESIGN'
+    | 'TECH_DEV'
+    | 'QA_PAYMENT'
+    | 'CONTENT_ADS'
+    | 'OPS_LAUNCH'
+    | 'RD_FORMULA'
+    | 'SOURCING_VENDOR'
+    | 'PACKAGING_PRINT'
+    | 'PRODUCTION_QC'
+    | 'COMPLIANCE_FDA'
+    | 'LOGISTICS_ECOM'
+    | 'EVENT_OFFLINE';
+
+export type ProjectWorkstream = BuiltInProjectWorkstream | (string & {});
+
+export interface TaskChecklistItem {
+    id: string;
+    label: string;
+    isDone: boolean;
+}
+
 export interface ChannelStrategy {
     pillars: {
         key: string;
@@ -186,6 +209,7 @@ export interface ReviewSession {
     manualBonus?: number;         // Manual adjustment given during review
     acknowledgedBy?: string[];    // User IDs who acknowledged a REVISE round
     acknowledgedAt?: Date;        // Timestamp of latest acknowledgment
+    createdAt?: Date;             // Timestamp when the review submission was created
 }
 
 export interface TaskLogChange {
@@ -323,11 +347,17 @@ export interface Task {
     driveLabel?: string;
     storageHubId?: string;
 
-    // Sub-tasks
+    // Sub-tasks & Project Link
     contentId?: string; 
     showOnBoard?: boolean;
     parentContentTitle?: string;
     roadmapId?: string;
+    projectId?: string | null;
+    phaseId?: string | null;
+    dependsOnTaskId?: string | null;
+    isMilestone?: boolean;
+    workstream?: ProjectWorkstream;
+    checklistItems?: TaskChecklistItem[];
 
     // Script Link (General Task)
     scriptId?: string;

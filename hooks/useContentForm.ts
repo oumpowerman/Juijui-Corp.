@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { format, isValid } from 'date-fns';
-import { Task, Status, Priority, ContentPillar, ContentFormat, Platform, TaskAsset, Channel, MasterOption, TaskPerformance, Difficulty, AssigneeType, Script, User } from '../types';
+import { Task, Status, Priority, ContentPillar, ContentFormat, Platform, TaskAsset, Channel, MasterOption, TaskPerformance, Difficulty, AssigneeType, Script, User, ProjectWorkstream } from '../types';
 import { useStorage } from '../context/StorageContext';
 
 interface UseContentFormProps {
@@ -54,8 +54,11 @@ export const useContentForm = ({ initialData, selectedDate, sourceScript, channe
     const [assets, setAssets] = useState<TaskAsset[]>([]);
     const [subChecklistProgress, setSubChecklistProgress] = useState<Record<string, boolean>>({});
         
-    // Script Integration
+    // Script & Project Integration
     const [scriptId, setScriptId] = useState<string | undefined>(undefined);
+    const [projectId, setProjectId] = useState<string>('');
+    const [phaseId, setPhaseId] = useState<string>('');
+    const [workstream, setWorkstream] = useState<ProjectWorkstream>('CONTENT_ADS');
     
     const [error, setError] = useState('');
     const [isSaving, setIsSaving] = useState(false); // NEW: Track saving state
@@ -217,6 +220,9 @@ export const useContentForm = ({ initialData, selectedDate, sourceScript, channe
             
             setAssets(initialData.assets || []);
             setScriptId(initialData.scriptId); // Link script
+            setProjectId(initialData.projectId || '');
+            setPhaseId(initialData.phaseId || '');
+            setWorkstream(initialData.workstream || 'CONTENT_ADS');
             setSubChecklistProgress(initialData.subChecklistProgress || {});
         } else {
             // Defaults for New Content
@@ -265,6 +271,9 @@ export const useContentForm = ({ initialData, selectedDate, sourceScript, channe
             setAssets([]);
             setPublishedLinks({});
             setScriptId(sourceScript?.id); // Linkage
+            setProjectId('');
+            setPhaseId('');
+            setWorkstream('CONTENT_ADS');
         }
         setError('');
         setIsSaving(false);
@@ -350,9 +359,12 @@ export const useContentForm = ({ initialData, selectedDate, sourceScript, channe
                 editorIds,
                 assigneeIds, // Support
 
-                // Assets & Script
+                // Assets, Script & Project Linkage
                 assets,   
                 scriptId, // Linkage
+                projectId: projectId || null,
+                phaseId: projectId ? (phaseId || null) : null,
+                workstream: workstream || 'CONTENT_ADS',
 
                 // Preserve queue & soft status
                 isInShootQueue: initialData?.isInShootQueue || false,
@@ -420,6 +432,9 @@ export const useContentForm = ({ initialData, selectedDate, sourceScript, channe
         assigneeIds, setAssigneeIds,
         assets, 
         scriptId, setScriptId,
+        projectId, setProjectId,
+        phaseId, setPhaseId,
+        workstream, setWorkstream,
         subChecklistProgress, setSubChecklistProgress,
 
         error,

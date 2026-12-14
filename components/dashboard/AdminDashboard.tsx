@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, Variants } from 'framer-motion';
-import { Task, Channel, User, MasterOption } from '../../types';
+import { Task, Channel, User, MasterOption, ViewMode } from '../../types';
 import TaskCategoryModal from '../TaskCategoryModal';
 import { useDashboardStats } from '../../hooks/useDashboardStats';
 import WorkloadModal from '../workload/WorkloadModal';
@@ -20,6 +20,7 @@ import DutyRosterWidget from './admin/DutyRosterWidget';
 import AttendanceComparisonWidget from './admin/AttendanceComparisonWidget';
 import AdminDeadlineRequests from '../admin/AdminDeadlineRequests';
 import TribunalReviewWidget from './admin/TribunalReviewWidget';
+import PendingSubmissionsAlertWidget from './admin/PendingSubmissionsAlertWidget';
 
 interface DashboardProps {
   tasks: Task[];
@@ -28,6 +29,7 @@ interface DashboardProps {
   currentUser: User;
   onEditTask: (task: Task) => void;
   onNavigateToCalendar: () => void;
+  onNavigate?: (view: ViewMode) => void;
   onOpenSettings: () => void;
   onOpenNotifications?: () => void;
   unreadCount?: number;
@@ -45,6 +47,7 @@ const AdminDashboard: React.FC<DashboardProps> = ({
     currentUser, 
     onEditTask, 
     onNavigateToCalendar, 
+    onNavigate,
     onOpenSettings,
     onOpenNotifications,
     unreadCount = 0,
@@ -190,10 +193,10 @@ const AdminDashboard: React.FC<DashboardProps> = ({
         variants={containerVariants}
         initial="hidden"
         animate="visible"
-        className="space-y-8 pb-24 relative"
+        className="pb-24 relative"
       >
         {/* 1. Header Section */}
-        <motion.div variants={itemVariants}>
+        <motion.div variants={itemVariants} className="mb-8">
           <DashboardHeader 
               currentUser={currentUser}
               currentThemeName={currentTheme.name}
@@ -213,8 +216,19 @@ const AdminDashboard: React.FC<DashboardProps> = ({
           />
         </motion.div>
 
+        {/* 1.5 Realtime Pending QC Submissions Strip (Auto-hides cleanly when 0 items) */}
+        <PendingSubmissionsAlertWidget
+          tasks={tasks}
+          channels={channels}
+          users={users}
+          masterOptions={masterOptions}
+          currentUser={currentUser}
+          onEditTask={onEditTask}
+          onNavigateToQualityGate={onNavigate ? () => onNavigate('QUALITY_GATE') : undefined}
+        />
+
         {/* 2. Stats Grid (Themed) */}
-        <motion.div variants={itemVariants}>
+        <motion.div variants={itemVariants} className="mb-8">
           <StatCardsGrid 
               stats={cardStats}
               loading={configLoading}

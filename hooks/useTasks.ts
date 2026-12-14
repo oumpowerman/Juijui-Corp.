@@ -359,14 +359,17 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
         }
 
         // --- 🚀 Resiliency for Partial Tasks & Duplicated Tasks ---
-        let taskToSave = { ...task };
+        let taskToSave = {
+            ...task,
+            id: task.id && task.id.trim() ? task.id.trim() : crypto.randomUUID(),
+        };
         const sourceTaskId = (task as any)._sourceTaskId;
         if (sourceTaskId) {
             const fullSourceTask = await fetchTaskById(sourceTaskId, task.type);
             if (fullSourceTask) {
                 taskToSave = {
                     ...fullSourceTask,
-                    id: task.id,
+                    id: taskToSave.id,
                     title: task.title,
                     startDate: task.startDate,
                     endDate: task.endDate,
@@ -379,7 +382,7 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
                     sponsorship: fullSourceTask.sponsorship
                         ? {
                             ...fullSourceTask.sponsorship,
-                            taskId: task.id,
+                            taskId: taskToSave.id,
                         }
                         : undefined,
                     _isPartial: false,
@@ -399,7 +402,7 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
             tags: taskToSave.tags,
             start_date: taskToSave.startDate.toISOString(),
             end_date: taskToSave.endDate.toISOString(),
-            assignee_ids: taskToSave.assigneeIds || [],
+            assignee_ids: (taskToSave.assigneeIds || []).filter(Boolean),
             scheduled_time: taskToSave.scheduledTime,
             assets: taskToSave.assets || [], 
             ...(isContent ? {} : { 
@@ -413,6 +416,16 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
                 importance: taskToSave.importance,
                 content_id: taskToSave.contentId || null,
                 roadmap_id: taskToSave.roadmapId || null,
+                ...(taskToSave.projectId !== undefined ? { project_id: taskToSave.projectId || null } : {}),
+                ...(taskToSave.phaseId !== undefined ? { phase_id: taskToSave.phaseId || null } : {}),
+                ...(taskToSave.dependsOnTaskId !== undefined
+                    ? { depends_on_task_id: taskToSave.dependsOnTaskId || null }
+                    : {}),
+                ...(taskToSave.isMilestone !== undefined ? { is_milestone: Boolean(taskToSave.isMilestone) } : {}),
+                ...(taskToSave.workstream !== undefined ? { workstream: taskToSave.workstream || 'GENERAL' } : {}),
+                ...(taskToSave.checklistItems !== undefined
+                    ? { checklist_items: taskToSave.checklistItems || [] }
+                    : {}),
                 show_on_board: taskToSave.showOnBoard || false,
                 script_id: taskToSave.scriptId || null 
             }) 
@@ -441,6 +454,9 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
             storage_hub_id: taskToSave.storageHubId !== undefined ? (taskToSave.storageHubId || null) : (existingTask?.storageHubId || null),
             scheduled_time: taskToSave.scheduledTime,
             sub_checklist_progress: taskToSave.subChecklistProgress || {},
+            ...(taskToSave.projectId !== undefined ? { project_id: taskToSave.projectId || null } : {}),
+            ...(taskToSave.phaseId !== undefined ? { phase_id: taskToSave.phaseId || null } : {}),
+            ...(taskToSave.workstream !== undefined ? { workstream: taskToSave.workstream || 'CONTENT_ADS' } : {}),
         } : {};
 
         const nowStr = format(new Date(), 'yyyy-MM-dd');
@@ -481,10 +497,37 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
             }
 
             try {
-                const { data: updatedRows, error } = await (supabase.from(table) as any)
+                let { data: updatedRows, error } = await (supabase.from(table) as any)
                     .update(dbPayload)
                     .eq('id', task.id)
                     .select('id');
+                if (
+                    error &&
+                    (error.code === '42703' ||
+                        error.code === 'PGRST204' ||
+                        error.message?.includes('project_id') ||
+                        error.message?.includes('phase_id') ||
+                        error.message?.includes('depends_on_task_id') ||
+                        error.message?.includes('is_milestone') ||
+                        error.message?.includes('workstream') ||
+                        error.message?.includes('checklist_items'))
+                ) {
+                    const {
+                        project_id: _omittedProjectId,
+                        phase_id: _omittedPhaseId,
+                        depends_on_task_id: _omittedDep,
+                        is_milestone: _omittedMs,
+                        workstream: _omittedWorkstream,
+                        checklist_items: _omittedChecklist,
+                        ...legacyPayload
+                    } = dbPayload as Record<string, unknown>;
+                    const retry = await (supabase.from(table) as any)
+                        .update(legacyPayload)
+                        .eq('id', task.id)
+                        .select('id');
+                    updatedRows = retry.data;
+                    error = retry.error;
+                }
                 if (error) throw error;
                 if (!updatedRows || updatedRows.length === 0) {
                     throw new Error('ไม่มีสิทธิ์แก้ไขรายการนี้ หรือพื้นที่ทำงานไม่ตรงกัน กรุณารีเฟรชหน้าจอแล้วลองใหม่');
@@ -561,7 +604,30 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
             // Create New
             try {
                 const insertPayload = { id: taskToSave.id, ...dbPayload };
-                const { error } = await (supabase.from(table) as any).insert(insertPayload);
+                let { error } = await (supabase.from(table) as any).insert(insertPayload);
+                if (
+                    error &&
+                    (error.code === '42703' ||
+                        error.code === 'PGRST204' ||
+                        error.message?.includes('project_id') ||
+                        error.message?.includes('phase_id') ||
+                        error.message?.includes('depends_on_task_id') ||
+                        error.message?.includes('is_milestone') ||
+                        error.message?.includes('workstream') ||
+                        error.message?.includes('checklist_items'))
+                ) {
+                    const {
+                        project_id: _omittedProjectId,
+                        phase_id: _omittedPhaseId,
+                        depends_on_task_id: _omittedDep,
+                        is_milestone: _omittedMs,
+                        workstream: _omittedWorkstream,
+                        checklist_items: _omittedChecklist,
+                        ...legacyInsertPayload
+                    } = insertPayload as Record<string, unknown>;
+                    const retry = await (supabase.from(table) as any).insert(legacyInsertPayload);
+                    error = retry.error;
+                }
                 
                 if (error) throw error;
                 

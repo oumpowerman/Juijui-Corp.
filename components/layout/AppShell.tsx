@@ -97,7 +97,7 @@ const AppShell: React.FC<AppShellProps> = ({
     const isEdgeToEdgeView = [
         'DASHBOARD', 'QUALITY_GATE', 'GOALS', 'SCRIPT_HUB', 'CHECKLIST', 'COMPANY_CHECKLIST', 'ContentStock',
         'ANALYTICS', 'FINANCE', 'ATTENDANCE', 'DUTY', 'NEXUS', 'WIKI',
-        'CALENDAR', 'WEEKLY', 'TEAM', 'FEEDBACK', 'ASSETS', 'CHANNELS', 'MASTER_DATA', 'SYSTEM_GUIDE', 'CHAT'
+        'CALENDAR', 'PROJECT_CALENDAR', 'WEEKLY', 'TEAM', 'FEEDBACK', 'ASSETS', 'CHANNELS', 'MASTER_DATA', 'SYSTEM_GUIDE', 'CHAT'
     ].includes(currentView);
     
     // Theme sync listener

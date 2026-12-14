@@ -22,7 +22,7 @@ import {
     Sparkles,
     Paperclip
 } from 'lucide-react';
-import { Channel, MasterOption, Task, User } from '../../types';
+import { Channel, MasterOption, ReviewSession, Task, User } from '../../types';
 import BaseModal from '../common/BaseModal';
 import ReviewActionModal from './ReviewActionModal';
 import QuickReviewStatusBanner from './QuickReviewStatusBanner';
@@ -43,6 +43,8 @@ interface QuickReviewModalProps {
     channels: Channel[];
     masterOptions: MasterOption[];
     currentUser: User;
+    demoReviewOverride?: ReviewSession | null;
+    onDecisionComplete?: (reviewId: string, action: 'PASS' | 'REVISE') => void;
 }
 
 const QuickReviewModal: React.FC<QuickReviewModalProps> = ({
@@ -55,21 +57,28 @@ const QuickReviewModal: React.FC<QuickReviewModalProps> = ({
     users,
     channels,
     masterOptions,
-    currentUser
+    currentUser,
+    demoReviewOverride,
+    onDecisionComplete
 }) => {
     const { config } = useGameConfig();
     const { showConfirm, showAlert } = useGlobalDialog();
     const { handleConfirmAction, isProcessing } = useQualityActions();
 
     const {
-        review,
-        task,
-        isLoading,
-        notFound,
+        review: sessionReview,
+        task: sessionTask,
+        isLoading: sessionLoading,
+        notFound: sessionNotFound,
         refetch,
         verifyReviewStillPending,
         updateReviewStatus
-    } = useQuickReviewSession({ taskId, tasks, isOpen });
+    } = useQuickReviewSession({ taskId, tasks, isOpen: isOpen && !demoReviewOverride });
+
+    const review = demoReviewOverride ?? sessionReview;
+    const task = demoReviewOverride?.task ?? sessionTask;
+    const isLoading = demoReviewOverride ? false : sessionLoading;
+    const notFound = demoReviewOverride ? !demoReviewOverride.task : sessionNotFound;
 
     const [actionModal, setActionModal] = useState<{
         isOpen: boolean;
@@ -210,6 +219,14 @@ const QuickReviewModal: React.FC<QuickReviewModalProps> = ({
     ) => {
         if (!review || !task || !actionModal.type) return;
 
+        const decidedAction = actionModal.type;
+
+        if (demoReviewOverride) {
+            setActionModal({ isOpen: false, type: null });
+            onDecisionComplete?.(review.id, decidedAction);
+            return;
+        }
+
         // Concurrency guard: ensure another admin hasn't already reviewed this round
         const stillPending = await verifyReviewStillPending(review.id);
         if (!stillPending) {
@@ -224,7 +241,7 @@ const QuickReviewModal: React.FC<QuickReviewModalProps> = ({
 
         const success = await handleConfirmAction(
             review.id,
-            actionModal.type,
+            decidedAction,
             review.taskId,
             task,
             feedback,
@@ -240,7 +257,11 @@ const QuickReviewModal: React.FC<QuickReviewModalProps> = ({
 
         if (success) {
             setActionModal({ isOpen: false, type: null });
-            await refetch();
+            if (onDecisionComplete) {
+                onDecisionComplete(review.id, decidedAction);
+            } else {
+                await refetch();
+            }
         }
     };
 

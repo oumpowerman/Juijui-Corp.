@@ -1,4 +1,26 @@
-import { Task, ReviewStatus, Platform } from '../types';
+import { Task, ReviewStatus, Platform, ProjectWorkstream, TaskChecklistItem } from '../types';
+
+const normalizeWorkstream = (raw: unknown, fallback: ProjectWorkstream): ProjectWorkstream => {
+    if (typeof raw === 'string') {
+        const clean = raw.trim();
+        if (clean.length > 0 && clean.length <= 64) {
+            return clean as ProjectWorkstream;
+        }
+    }
+    return fallback;
+};
+
+const parseChecklistItems = (raw: unknown): TaskChecklistItem[] => {
+    if (!Array.isArray(raw)) return [];
+    return raw
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map((item, idx) => ({
+            id: typeof item.id === 'string' && item.id.trim() ? item.id : `chk-${idx}`,
+            label: typeof item.label === 'string' ? item.label : '',
+            isDone: Boolean(item.isDone),
+        }))
+        .filter((item) => item.label.trim().length > 0);
+};
 
 /**
  * 🔹 Single Source of Truth for Supabase Queries
@@ -14,10 +36,27 @@ export const CONTENT_SUMMARY_FIELDS = `
     start_date, end_date, created_at, updated_at, is_unscheduled, scheduled_time,
     target_platform, assignee_ids, idea_owner_ids, editor_ids, shoot_trip_id,
     shoot_date, shoot_location, is_in_shoot_queue, is_soft_finished, sla_revert_count,
+    local_path, drive_label, storage_hub_id, sub_checklist_progress,
+    project_id, phase_id, workstream
+`.replace(/\s+/g, ' ').trim();
+
+export const CONTENT_SUMMARY_FIELDS_LEGACY = `
+    id, title, status, channel_id, pillar, category, content_formats, tags,
+    start_date, end_date, created_at, updated_at, is_unscheduled, scheduled_time,
+    target_platform, assignee_ids, idea_owner_ids, editor_ids, shoot_trip_id,
+    shoot_date, shoot_location, is_in_shoot_queue, is_soft_finished, sla_revert_count,
     local_path, drive_label, storage_hub_id, sub_checklist_progress
 `.replace(/\s+/g, ' ').trim();
 
 export const TASK_SUMMARY_FIELDS = `
+    id, title, type, status, priority, start_date, end_date, created_at, updated_at, 
+    assignee_ids, content_id, show_on_board, target_position, roadmap_id, project_id,
+    phase_id, depends_on_task_id, is_milestone, workstream, checklist_items,
+    sla_revert_count, difficulty, assignee_type, estimated_hours, scheduled_time,
+    caution, importance, script_id, contents(title)
+`.replace(/\s+/g, ' ').trim();
+
+export const TASK_SUMMARY_FIELDS_LEGACY = `
     id, title, type, status, priority, start_date, end_date, created_at, updated_at, 
     assignee_ids, content_id, show_on_board, target_position, roadmap_id, 
     sla_revert_count, difficulty, assignee_type, estimated_hours, scheduled_time,
@@ -31,12 +70,34 @@ export const CONTENT_FULL_SELECT_FIELDS = `
     shoot_date, shoot_location, shoot_time_start, shoot_time_end, shoot_notes,
     is_in_shoot_queue, is_soft_finished, sla_revert_count, local_path, drive_label, storage_hub_id,
     published_links, sub_checklist_progress, assets, is_penalized, last_penalized_at,
+    project_id, phase_id, workstream,
+    task_reviews(id, round, status, is_completed, scheduled_at, reviewer_id, feedback, feedback_categories, content_id),
+    content_analytics(id, platform),
+    sponsorship_details(is_sponsored, deal_value, requirements, payment_status, is_paid, invoice_url, client_id)
+`.replace(/\s+/g, ' ').trim();
+
+export const CONTENT_FULL_SELECT_FIELDS_LEGACY = `
+    id, title, description, status, pillar, category, content_formats, tags,
+    start_date, end_date, channel_id, created_at, updated_at, is_unscheduled, remark, scheduled_time,
+    target_platform, assignee_ids, idea_owner_ids, editor_ids, shoot_trip_id,
+    shoot_date, shoot_location, shoot_time_start, shoot_time_end, shoot_notes,
+    is_in_shoot_queue, is_soft_finished, sla_revert_count, local_path, drive_label, storage_hub_id,
+    published_links, sub_checklist_progress, assets, is_penalized, last_penalized_at,
     task_reviews(id, round, status, is_completed, scheduled_at, reviewer_id, feedback, feedback_categories, content_id),
     content_analytics(id, platform),
     sponsorship_details(is_sponsored, deal_value, requirements, payment_status, is_paid, invoice_url, client_id)
 `.replace(/\s+/g, ' ').trim();
 
 export const TASK_FULL_SELECT_FIELDS = `
+    id, title, description, type, status, priority, start_date, end_date, created_at, updated_at, 
+    assignee_ids, content_id, show_on_board, target_position, roadmap_id, project_id,
+    phase_id, depends_on_task_id, is_milestone, workstream, checklist_items,
+    sla_revert_count, difficulty, assignee_type, estimated_hours, scheduled_time,
+    caution, importance, assets, script_id, tags, is_penalized, last_penalized_at,
+    contents(title), task_reviews(id, round, status, is_completed, scheduled_at, reviewer_id, feedback, feedback_categories, task_id)
+`.replace(/\s+/g, ' ').trim();
+
+export const TASK_FULL_SELECT_FIELDS_LEGACY = `
     id, title, description, type, status, priority, start_date, end_date, created_at, updated_at, 
     assignee_ids, content_id, show_on_board, target_position, roadmap_id, 
     sla_revert_count, difficulty, assignee_type, estimated_hours, scheduled_time,
@@ -124,6 +185,9 @@ export const mapContentRowToTask = (data: any, isPartial = false): Task => {
         showOnBoard: data.show_on_board,
         parentContentTitle: data.contents?.title,
         roadmapId: data.roadmap_id,
+        projectId: data.project_id ?? null,
+        phaseId: data.phase_id ?? null,
+        workstream: normalizeWorkstream(data.workstream, 'CONTENT_ADS'),
         scriptId: data.script_id,
         sla_revert_count: data.sla_revert_count,
         is_penalized: data.is_penalized,
@@ -209,6 +273,12 @@ export const mapTaskRowToTask = (data: any, isPartial = false): Task => {
         showOnBoard: data.show_on_board,
         parentContentTitle: data.contents?.title,
         roadmapId: data.roadmap_id,
+        projectId: data.project_id ?? null,
+        phaseId: data.phase_id ?? null,
+        dependsOnTaskId: data.depends_on_task_id ?? null,
+        isMilestone: Boolean(data.is_milestone),
+        workstream: normalizeWorkstream(data.workstream, 'GENERAL'),
+        checklistItems: parseChecklistItems(data.checklist_items),
         scriptId: data.script_id,
         sla_revert_count: data.sla_revert_count,
         is_penalized: data.is_penalized,

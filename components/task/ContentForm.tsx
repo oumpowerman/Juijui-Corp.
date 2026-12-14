@@ -18,6 +18,7 @@ import { canDeleteTask } from '../../utils/taskPermissions';
 // Import Refactored Parts
 import CFHeader from './content-parts/CFHeader';
 import CFScriptLinker from './content-parts/CFScriptLinker';
+import CFProjectLinker from './content-parts/CFProjectLinker';
 import CFDateAndStock from './content-parts/CFDateAndStock';
 import CFProductionInfo from './content-parts/CFProductionInfo';
 import CFCategorization from './content-parts/CFCategorization';
@@ -104,6 +105,9 @@ const ContentForm: React.FC<ContentFormProps> = ({
         formatOptions, pillarOptions, categoryOptions, statusOptions,
         handleSubmit: originalHandleSubmit, togglePlatform, toggleUserSelection,
         scriptId, setScriptId,
+        projectId, setProjectId,
+        phaseId, setPhaseId,
+        workstream, setWorkstream,
         isSaving
     } = useContentForm({
         initialData,
@@ -500,6 +504,16 @@ const ContentForm: React.FC<ContentFormProps> = ({
                                 onLinkScript={handleLinkScript} 
                                 onUnlinkScript={handleUnlinkScript}
                                 currentUser={currentUser} 
+                            />
+
+                            {/* 3.5 Project Calendar & Workstream Linker */}
+                            <CFProjectLinker
+                                projectId={projectId}
+                                setProjectId={setProjectId}
+                                phaseId={phaseId}
+                                setPhaseId={setPhaseId}
+                                workstream={workstream}
+                                setWorkstream={setWorkstream}
                             />
 
                             {/* 4. Date & Stock */}

@@ -34,6 +34,8 @@ import PillarCategoryMasterView from './admin/master/views/PillarCategoryMasterV
 import ChecklistAlertRulesView from './admin/master/views/ChecklistAlertRulesView';
 import BrandConfigMasterView from './admin/master/views/BrandConfigMasterView';
 import MultiTenantSaaSView from './admin/master/views/MultiTenantSaaSView';
+import ProjectWorkstreamMasterView from './admin/master/views/ProjectWorkstreamMasterView';
+import ProjectChecklistPresetMasterView from './admin/master/views/ProjectChecklistPresetMasterView';
 import MasterDataTabConfigModal from './admin/master/MasterDataTabConfigModal';
 
 const MasterDataManager: React.FC = () => {
@@ -311,6 +313,10 @@ const MasterDataManager: React.FC = () => {
                                     />
                                 ) : activeTab === 'MULTI_TENANT_SAAS' ? (
                                     <MultiTenantSaaSView />
+                                ) : activeTab === 'PROJECT_WORKSTREAM' ? (
+                                    <ProjectWorkstreamMasterView />
+                                ) : activeTab === 'PROJECT_CHECKLIST_PRESET' ? (
+                                    <ProjectChecklistPresetMasterView />
                                 ) : activeTab === 'GREETINGS' ? (
                                     <div className="space-y-6">
                                         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">

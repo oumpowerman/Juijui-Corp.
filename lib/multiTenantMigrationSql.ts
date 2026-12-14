@@ -16,6 +16,7 @@ export interface SaaSPlanPreset {
 export const ALL_SIDEBAR_MODULE_KEYS: readonly string[] = [
     'DASHBOARD',
     'CALENDAR',
+    'PROJECT_CALENDAR',
     'CHAT',
     'WEEKLY',
     'DUTY',
@@ -55,6 +56,7 @@ export const SAAS_PLAN_PRESETS: Record<'STARTER' | 'PRO' | 'ENTERPRISE' | 'LIFET
         defaultModules: [
             'DASHBOARD',
             'CALENDAR',
+            'PROJECT_CALENDAR',
             'CHAT',
             'WEEKLY',
             'TEAM',
@@ -68,6 +70,7 @@ export const SAAS_PLAN_PRESETS: Record<'STARTER' | 'PRO' | 'ENTERPRISE' | 'LIFET
         allowedModules: [
             'DASHBOARD',
             'CALENDAR',
+            'PROJECT_CALENDAR',
             'CHAT',
             'WEEKLY',
             'TEAM',
@@ -91,6 +94,7 @@ export const SAAS_PLAN_PRESETS: Record<'STARTER' | 'PRO' | 'ENTERPRISE' | 'LIFET
         defaultModules: [
             'DASHBOARD',
             'CALENDAR',
+            'PROJECT_CALENDAR',
             'CHAT',
             'WEEKLY',
             'DUTY',
@@ -115,6 +119,7 @@ export const SAAS_PLAN_PRESETS: Record<'STARTER' | 'PRO' | 'ENTERPRISE' | 'LIFET
         allowedModules: [
             'DASHBOARD',
             'CALENDAR',
+            'PROJECT_CALENDAR',
             'CHAT',
             'WEEKLY',
             'DUTY',

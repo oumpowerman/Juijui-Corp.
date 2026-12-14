@@ -1,238 +1,390 @@
-
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
-import { ReviewSession, ReviewStatus } from '../types';
+import { ReviewSession, ReviewStatus, Task } from '../types';
 import { useToast } from '../context/ToastContext';
+import { useDemoSandbox } from '../context/DemoSandboxContext';
+import {
+    getActiveOrgIdSync,
+    getOrgChannelName,
+    getOrgRealtimeFilter
+} from '../lib/tenantStorage';
+
+interface RawTaskSource {
+    id: string;
+    title: string;
+    description?: string | null;
+    status: string;
+    channel_id?: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    assignee_ids?: string[] | null;
+    idea_owner_ids?: string[] | null;
+    editor_ids?: string[] | null;
+    assignee_type?: string | null;
+    assets?: Task['assets'] | null;
+    target_position?: string | null;
+    caution?: string | null;
+    importance?: string | null;
+    difficulty?: string | null;
+    estimated_hours?: number | null;
+    sla_revert_count?: number | null;
+}
+
+interface RawReviewRow {
+    id: string;
+    task_id?: string | null;
+    content_id?: string | null;
+    round: number;
+    scheduled_at: string;
+    created_at?: string | null;
+    reviewer_id?: string | null;
+    status: ReviewStatus;
+    feedback?: string | null;
+    is_completed: boolean;
+    submission_notes?: string | null;
+    quality_score?: number | null;
+    feedback_categories?: string[] | null;
+    submission_asset_url?: string | null;
+    manual_bonus?: number | null;
+    acknowledged_by?: string[] | null;
+    acknowledged_at?: string | null;
+    tasks?: RawTaskSource | null;
+    contents?: RawTaskSource | null;
+}
+
+const mapRawReviewRow = (r: RawReviewRow): ReviewSession | null => {
+    const sourceData = r.tasks || r.contents;
+    if (!sourceData) return null;
+
+    const mappedTask: Task = {
+        id: sourceData.id,
+        title: sourceData.title,
+        description: sourceData.description || '',
+        status: sourceData.status,
+        channelId: sourceData.channel_id || undefined,
+        startDate: sourceData.start_date ? new Date(sourceData.start_date) : new Date(),
+        endDate: sourceData.end_date ? new Date(sourceData.end_date) : new Date(),
+        assigneeIds: sourceData.assignee_ids || [],
+        ideaOwnerIds: sourceData.idea_owner_ids || [],
+        editorIds: sourceData.editor_ids || [],
+        assigneeType: (sourceData.assignee_type as Task['assigneeType']) || undefined,
+        type: r.contents ? 'CONTENT' : 'TASK',
+        assets: sourceData.assets || [],
+        targetPosition: sourceData.target_position || undefined,
+        caution: sourceData.caution || undefined,
+        importance: sourceData.importance || undefined,
+        difficulty: (sourceData.difficulty as Task['difficulty']) || 'MEDIUM',
+        estimatedHours: sourceData.estimated_hours || 0,
+        sla_revert_count: sourceData.sla_revert_count || 0,
+        priority: 'MEDIUM',
+        tags: []
+    };
+
+    return {
+        id: r.id,
+        taskId: r.task_id || r.content_id || sourceData.id,
+        round: r.round,
+        scheduledAt: new Date(r.scheduled_at),
+        createdAt: r.created_at ? new Date(r.created_at) : new Date(r.scheduled_at),
+        reviewerId: r.reviewer_id ?? null,
+        status: r.status,
+        feedback: r.feedback || undefined,
+        isCompleted: Boolean(r.is_completed),
+        submissionNotes: r.submission_notes || undefined,
+        qualityScore: r.quality_score ?? undefined,
+        feedbackCategories: r.feedback_categories || [],
+        submissionAssetUrl: r.submission_asset_url || undefined,
+        manualBonus: r.manual_bonus ?? undefined,
+        acknowledgedBy: Array.isArray(r.acknowledged_by) ? r.acknowledged_by : [],
+        acknowledgedAt: r.acknowledged_at ? new Date(r.acknowledged_at) : undefined,
+        task: mappedTask
+    };
+};
 
 export const useReviews = () => {
     const [reviews, setReviews] = useState<ReviewSession[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
     const [highlightedId, setHighlightedId] = useState<string | null>(null);
+    const [activeOrgId, setActiveOrgId] = useState<string>(() => getActiveOrgIdSync());
+
     const { showToast } = useToast();
+    const { isDemoMode } = useDemoSandbox();
+
     const isFirstLoad = useRef(true);
+    const instanceIdRef = useRef<string>(Math.random().toString(36).slice(2, 8));
 
-    const fetchReviews = useCallback(async (isBackground = false) => {
-        if (isFirstLoad.current && !isBackground) setIsLoading(true);
-        
-        try {
-            const { data, error } = await supabase
-                .from('task_reviews')
-                .select(`
-                    *,
-                    tasks (*),
-                    contents (*)
-                `)
-                .order('scheduled_at', { ascending: false })
-                .limit(100); 
+    // Reset state & refresh cleanly when switching organization workspace
+    useEffect(() => {
+        const handleWorkspaceSwitch = () => {
+            const nextOrgId = getActiveOrgIdSync();
+            setReviews([]);
+            setError(null);
+            setHighlightedId(null);
+            isFirstLoad.current = true;
+            setActiveOrgId(nextOrgId);
+        };
 
-            if (error) throw error;
+        window.addEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        return () => {
+            window.removeEventListener('org-workspace-switched', handleWorkspaceSwitch);
+        };
+    }, []);
 
-            if (data) {
-                const mappedReviews: ReviewSession[] = data.map((r: any) => {
-                    const sourceData = r.tasks || r.contents;
-                    if (!sourceData) return null;
-
-                    return {
-                        id: r.id,
-                        taskId: r.task_id || r.content_id,
-                        round: r.round,
-                        scheduledAt: new Date(r.scheduled_at),
-                        reviewerId: r.reviewer_id,
-                        status: r.status,
-                        feedback: r.feedback,
-                        isCompleted: r.is_completed,
-                        submissionNotes: r.submission_notes,
-                        qualityScore: r.quality_score,
-                        feedbackCategories: r.feedback_categories || [],
-                        submissionAssetUrl: r.submission_asset_url,
-                        manualBonus: r.manual_bonus,
-                        acknowledgedBy: Array.isArray(r.acknowledged_by) ? r.acknowledged_by : [],
-                        acknowledgedAt: r.acknowledged_at ? new Date(r.acknowledged_at) : undefined,
-                        task: {
-                            id: sourceData.id,
-                            title: sourceData.title,
-                            description: sourceData.description,
-                            status: sourceData.status,
-                            channelId: sourceData.channel_id,
-                            startDate: new Date(sourceData.start_date),
-                            endDate: new Date(sourceData.end_date),
-                            assigneeIds: sourceData.assignee_ids || [],
-                            ideaOwnerIds: sourceData.idea_owner_ids || [],
-                            editorIds: sourceData.editor_ids || [],
-                            assigneeType: sourceData.assignee_type,
-                            type: r.contents ? 'CONTENT' : 'TASK',
-                            assets: sourceData.assets || [],
-                            targetPosition: sourceData.target_position,
-                            caution: sourceData.caution,
-                            importance: sourceData.importance,
-                            difficulty: sourceData.difficulty || 'MEDIUM',
-                            estimatedHours: sourceData.estimated_hours || 0,
-                            sla_revert_count: sourceData.sla_revert_count || 0
-                        } as any
-                    };
-                }).filter(Boolean) as ReviewSession[];
-
-                setReviews(mappedReviews);
+    const fetchReviews = useCallback(
+        async (isBackground = false) => {
+            if (isDemoMode) {
+                setIsLoading(false);
+                setError(null);
+                isFirstLoad.current = false;
+                return;
             }
-        } catch (err: any) {
-            console.error('Fetch reviews error:', err);
-        } finally {
-            setIsLoading(false);
-            isFirstLoad.current = false;
-        }
-    }, []);
 
-    // --- NEW: FETCH SINGLE REVIEW (For Realtime Optimization) ---
-    const fetchSingleReview = useCallback(async (id: string) => {
-        try {
-            const { data, error } = await supabase
-                .from('task_reviews')
-                .select(`
-                    *,
-                    tasks (*),
-                    contents (*)
-                `)
-                .eq('id', id)
-                .single();
+            if (isFirstLoad.current && !isBackground) setIsLoading(true);
+            setError(null);
 
-            if (error || !data) return;
+            try {
+                const { data, error: queryError } = await supabase
+                    .from('task_reviews')
+                    .select(`
+                        *,
+                        tasks (*),
+                        contents (*)
+                    `)
+                    .order('scheduled_at', { ascending: false })
+                    .limit(100);
 
-            const sourceData = data.tasks || data.contents;
-            if (!sourceData) return;
+                if (queryError) throw queryError;
 
-            const mapped: ReviewSession = {
-                id: data.id,
-                taskId: data.task_id || data.content_id,
-                round: data.round,
-                scheduledAt: new Date(data.scheduled_at),
-                reviewerId: data.reviewer_id,
-                status: data.status,
-                feedback: data.feedback,
-                isCompleted: data.is_completed,
-                submissionNotes: data.submission_notes,
-                qualityScore: data.quality_score,
-                feedbackCategories: data.feedback_categories || [],
-                submissionAssetUrl: data.submission_asset_url,
-                manualBonus: data.manual_bonus,
-                acknowledgedBy: Array.isArray(data.acknowledged_by) ? data.acknowledged_by : [],
-                acknowledgedAt: data.acknowledged_at ? new Date(data.acknowledged_at) : undefined,
-                task: {
-                    id: sourceData.id,
-                    title: sourceData.title,
-                    description: sourceData.description,
-                    status: sourceData.status,
-                    channelId: sourceData.channel_id,
-                    startDate: new Date(sourceData.start_date),
-                    endDate: new Date(sourceData.end_date),
-                    assigneeIds: sourceData.assignee_ids || [],
-                    ideaOwnerIds: sourceData.idea_owner_ids || [],
-                    editorIds: sourceData.editor_ids || [],
-                    assigneeType: sourceData.assignee_type,
-                    type: data.contents ? 'CONTENT' : 'TASK',
-                    assets: sourceData.assets || [],
-                    targetPosition: sourceData.target_position,
-                    caution: sourceData.caution,
-                    importance: sourceData.importance,
-                    difficulty: sourceData.difficulty || 'MEDIUM',
-                    estimatedHours: sourceData.estimated_hours || 0,
-                    sla_revert_count: sourceData.sla_revert_count || 0
-                } as any
-            };
-
-            setReviews(prev => {
-                const exists = prev.find(r => r.id === id);
-                if (exists) {
-                    return prev.map(r => r.id === id ? mapped : r);
+                if (data) {
+                    const mappedReviews = (data as unknown as RawReviewRow[])
+                        .map(mapRawReviewRow)
+                        .filter((item): item is ReviewSession => item !== null);
+                    setReviews(mappedReviews);
                 }
-                return [mapped, ...prev]; // Prepend new items
-            });
-        } catch (err) {
-            console.error("Single Review Fetch Error:", err);
-        }
-    }, []);
+            } catch (err: unknown) {
+                const message = err instanceof Error ? err.message : 'ไม่สามารถโหลดคิวงานส่งตรวจได้';
+                console.error('Fetch reviews error:', err);
+                setError(message);
+            } finally {
+                setIsLoading(false);
+                isFirstLoad.current = false;
+            }
+        },
+        [isDemoMode]
+    );
 
-    const updateReviewStatus = async (
-        reviewId: string, 
-        status: ReviewStatus, 
-        feedback?: string, 
-        reviewerId?: string,
-        qualityScore?: number,
-        categories?: string[],
-        manualBonus?: number
-    ) => {
-        try {
-            const payload: any = { 
-                status, 
-                feedback,
-                is_completed: status === 'PASSED',
-                quality_score: qualityScore,
-                feedback_categories: categories,
-                manual_bonus: manualBonus
-            };
+    // Surgical single-row fetch for Realtime updates
+    const fetchSingleReview = useCallback(
+        async (id: string) => {
+            if (isDemoMode) return;
+            try {
+                const { data, error: queryError } = await supabase
+                    .from('task_reviews')
+                    .select(`
+                        *,
+                        tasks (*),
+                        contents (*)
+                    `)
+                    .eq('id', id)
+                    .single();
 
-            if (reviewerId) payload.reviewer_id = reviewerId;
+                if (queryError || !data) return;
 
-            const { error } = await supabase
-                .from('task_reviews')
-                .update(payload)
-                .eq('id', reviewId);
+                const mapped = mapRawReviewRow(data as unknown as RawReviewRow);
+                if (!mapped) return;
 
-            if (error) throw error;
-            
-            // Optimistic update local state for UI responsiveness
-            setReviews(prev => prev.map(r => 
-                r.id === reviewId ? { ...r, status, feedback, isCompleted: status === 'PASSED', reviewerId: reviewerId || r.reviewerId, manualBonus: manualBonus ?? r.manualBonus } : r
-            ));
+                setReviews(prev => {
+                    const exists = prev.some(r => r.id === id);
+                    if (exists) {
+                        return prev.map(r => (r.id === id ? mapped : r));
+                    }
+                    return [mapped, ...prev];
+                });
+            } catch (err) {
+                console.error('Single Review Fetch Error:', err);
+            }
+        },
+        [isDemoMode]
+    );
 
-            setHighlightedId(reviewId);
-            showToast(status === 'PASSED' ? 'อนุมัติงานแล้ว! ✅' : 'ส่งกลับแก้ไขแล้ว 🛠️', status === 'PASSED' ? 'success' : 'warning');
-        } catch (err: any) {
-            showToast('อัปเดตไม่สำเร็จ: ' + err.message, 'error');
-        }
-    };
+    const updateReviewStatus = useCallback(
+        async (
+            reviewId: string,
+            status: ReviewStatus,
+            feedback?: string,
+            reviewerId?: string,
+            qualityScore?: number,
+            categories?: string[],
+            manualBonus?: number
+        ) => {
+            if (isDemoMode) {
+                setReviews(prev =>
+                    prev.map(r =>
+                        r.id === reviewId
+                            ? {
+                                  ...r,
+                                  status,
+                                  feedback,
+                                  isCompleted: status === 'PASSED',
+                                  reviewerId: reviewerId || r.reviewerId,
+                                  qualityScore: qualityScore ?? r.qualityScore,
+                                  feedbackCategories: categories ?? r.feedbackCategories,
+                                  manualBonus: manualBonus ?? r.manualBonus
+                              }
+                            : r
+                    )
+                );
+                setHighlightedId(reviewId);
+                showToast(
+                    status === 'PASSED' ? 'อนุมัติงานแล้ว! (โหมดทดลอง)' : 'ส่งกลับแก้ไขแล้ว (โหมดทดลอง)',
+                    status === 'PASSED' ? 'success' : 'warning'
+                );
+                return;
+            }
 
-    // --- REALTIME ORCHESTRATOR ---
+            try {
+                const payload: Record<string, unknown> = {
+                    status,
+                    feedback,
+                    is_completed: status === 'PASSED',
+                    quality_score: qualityScore,
+                    feedback_categories: categories,
+                    manual_bonus: manualBonus
+                };
+
+                if (reviewerId) payload.reviewer_id = reviewerId;
+
+                const { error: updateError } = await supabase
+                    .from('task_reviews')
+                    .update(payload)
+                    .eq('id', reviewId);
+
+                if (updateError) throw updateError;
+
+                // Optimistic update local state for immediate UI responsiveness
+                setReviews(prev =>
+                    prev.map(r =>
+                        r.id === reviewId
+                            ? {
+                                  ...r,
+                                  status,
+                                  feedback,
+                                  isCompleted: status === 'PASSED',
+                                  reviewerId: reviewerId || r.reviewerId,
+                                  qualityScore: qualityScore ?? r.qualityScore,
+                                  feedbackCategories: categories ?? r.feedbackCategories,
+                                  manualBonus: manualBonus ?? r.manualBonus
+                              }
+                            : r
+                    )
+                );
+
+                setHighlightedId(reviewId);
+                showToast(
+                    status === 'PASSED' ? 'อนุมัติงานแล้ว! ✅' : 'ส่งกลับแก้ไขแล้ว 🛠️',
+                    status === 'PASSED' ? 'success' : 'warning'
+                );
+            } catch (err: unknown) {
+                const message = err instanceof Error ? err.message : 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ';
+                showToast('อัปเดตไม่สำเร็จ: ' + message, 'error');
+                throw err;
+            }
+        },
+        [isDemoMode, showToast]
+    );
+
+    // Org-isolated Realtime orchestrator
     useEffect(() => {
         fetchReviews();
 
+        if (isDemoMode) {
+            return;
+        }
+
+        const channelName = getOrgChannelName(
+            `quality-gate-realtime-${instanceIdRef.current}`,
+            activeOrgId
+        );
+        const orgFilter = getOrgRealtimeFilter(activeOrgId);
+
         const channel = supabase
-            .channel('quality-gate-realtime-surgical')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'task_reviews' }, (payload) => {
-                if (payload.eventType === 'DELETE') {
-                    setReviews(prev => prev.filter(r => r.id !== payload.old.id));
-                } else if (payload.new && payload.new.id) {
-                    // Surgical Fetch & Update
-                    fetchSingleReview(payload.new.id);
+            .channel(channelName)
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'task_reviews', filter: orgFilter },
+                payload => {
+                    if (payload.eventType === 'DELETE') {
+                        const deletedId = (payload.old as { id?: string } | null)?.id;
+                        if (deletedId) {
+                            setReviews(prev => prev.filter(r => r.id !== deletedId));
+                        }
+                    } else {
+                        const changedId = (payload.new as { id?: string } | null)?.id;
+                        if (changedId) {
+                            fetchSingleReview(changedId);
+                        }
+                    }
                 }
-            })
-            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'tasks' }, (payload) => {
-                // If a task is updated, we might need to update reviews that point to it
-                setReviews(prev => prev.map(r => {
-                    if (r.taskId === payload.new.id) {
-                        return { ...r, task: { ...r.task, ...payload.new } as any };
-                    }
-                    return r;
-                }));
-            })
-            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'contents' }, (payload) => {
-                setReviews(prev => prev.map(r => {
-                    if (r.taskId === payload.new.id) {
-                        return { ...r, task: { ...r.task, ...payload.new } as any };
-                    }
-                    return r;
-                }));
-            })
+            )
+            .on(
+                'postgres_changes',
+                { event: 'UPDATE', schema: 'public', table: 'tasks', filter: orgFilter },
+                payload => {
+                    const updated = payload.new as Partial<RawTaskSource> | null;
+                    if (!updated?.id) return;
+                    setReviews(prev =>
+                        prev.map(r => {
+                            if (r.taskId === updated.id && r.task) {
+                                return {
+                                    ...r,
+                                    task: {
+                                        ...r.task,
+                                        title: updated.title ?? r.task.title,
+                                        status: updated.status ?? r.task.status
+                                    }
+                                };
+                            }
+                            return r;
+                        })
+                    );
+                }
+            )
+            .on(
+                'postgres_changes',
+                { event: 'UPDATE', schema: 'public', table: 'contents', filter: orgFilter },
+                payload => {
+                    const updated = payload.new as Partial<RawTaskSource> | null;
+                    if (!updated?.id) return;
+                    setReviews(prev =>
+                        prev.map(r => {
+                            if (r.taskId === updated.id && r.task) {
+                                return {
+                                    ...r,
+                                    task: {
+                                        ...r.task,
+                                        title: updated.title ?? r.task.title,
+                                        status: updated.status ?? r.task.status
+                                    }
+                                };
+                            }
+                            return r;
+                        })
+                    );
+                }
+            )
             .subscribe();
 
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [fetchReviews, fetchSingleReview]);
+    }, [activeOrgId, isDemoMode, fetchReviews, fetchSingleReview]);
 
     return {
         reviews,
-        setReviews, // Export for optimistic manual updates
+        setReviews,
         isLoading,
+        error,
         highlightedId,
         updateReviewStatus,
         fetchReviews

@@ -109,7 +109,7 @@ const MobileNavigation: React.FC<MobileNavigationProps> = ({
     const filteredMenuGroups = useMemo(() => {
       if (!activeViews || activeViews.length === 0) return MOBILE_MENU_GROUPS;
       return MOBILE_MENU_GROUPS.map(group => {
-        const visibleItems = group.items.filter(item => activeViews.includes(item.view) || item.view === 'COMPANY_CHECKLIST');
+        const visibleItems = group.items.filter(item => activeViews.includes(item.view) || item.view === 'COMPANY_CHECKLIST' || item.view === 'PROJECT_CALENDAR');
         return {
           ...group,
           items: visibleItems

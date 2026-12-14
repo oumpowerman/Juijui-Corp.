@@ -2,7 +2,7 @@ import {
   LayoutGrid, Calendar as CalendarIcon, Users, MessageCircle, Target, TrendingUp, 
   Coffee, ScanEye, Film, ClipboardList, BookOpen, Settings2, Database, Briefcase, 
   ShieldCheck, BarChart3, Megaphone, FileText, Presentation, Building2, Clapperboard, 
-  Terminal, Clock, DollarSign, Crown, Monitor, Share2, Map 
+  Terminal, Clock, DollarSign, Crown, Monitor, Share2, Map, FolderKanban 
 } from 'lucide-react';
 import { MenuGroup } from './types';
 
@@ -15,6 +15,7 @@ export const MENU_GROUPS: MenuGroup[] = [
       { view: 'DASHBOARD', label: 'ภาพรวม', icon: LayoutGrid },
       { view: 'ROADMAP', label: 'แผนงาน', icon: Map },
       { view: 'CALENDAR', label: 'ปฏิทิน & บอร์ด', icon: CalendarIcon, mobileLabel: 'ปฏิทิน' }, 
+      { view: 'PROJECT_CALENDAR', label: 'ปฏิทินโปรเจกต์', icon: FolderKanban, mobileLabel: 'โปรเจกต์' },
       { view: 'CHAT', label: 'ห้องแชท', icon: MessageCircle, mobileLabel: 'แชททีม' },
       { view: 'TEAM', label: 'ทีมงาน', icon: Users },
       { view: 'NEXUS', label: 'Nexus Hub', icon: Share2, mobileLabel: 'Nexus' },

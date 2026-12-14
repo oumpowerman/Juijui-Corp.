@@ -74,6 +74,7 @@ const TeamHpPenaltyAuditModal: React.FC<TeamHpPenaltyAuditModalProps> = ({
 }) => {
   const [mounted, setMounted] = useState<boolean>(false);
   const [selectedUserId, setSelectedUserId] = useState<string>('');
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [memberSearch, setMemberSearch] = useState<string>('');
   const [memberSort, setMemberSort] = useState<MemberSortMode>('RISK');
   const [activeTab, setActiveTab] = useState<AuditTabMode>('HP_LOGS');
@@ -117,25 +118,34 @@ const TeamHpPenaltyAuditModal: React.FC<TeamHpPenaltyAuditModalProps> = ({
     [users, selectedUserId]
   );
 
-  // Set initial selected user when modal opens
+  // Set initial selection when modal opens:
+  // - If opened directly from Team Controls menu (initialUserId is null/empty):
+  //   keep selectedUserId empty ('') and expand the left sidebar so the right panel stays clean.
+  // - If opened from a specific member's profile card (initialUserId provided):
+  //   select that member and auto-collapse the left sidebar to maximize reading space.
   useEffect(() => {
     if (!isOpen) return;
 
     if (initialUserId && users.some((u) => u.id === initialUserId)) {
       setSelectedUserId(initialUserId);
+      setIsSidebarCollapsed(true);
       setMobileView('detail');
-    } else if (!selectedUserId && sortedMembers.length > 0) {
-      setSelectedUserId(sortedMembers[0].id);
+    } else {
+      setSelectedUserId('');
+      setIsSidebarCollapsed(false);
       setMobileView('members');
     }
-  }, [isOpen, initialUserId, users, sortedMembers, selectedUserId]);
+  }, [isOpen, initialUserId, users]);
 
   // Reset modal transient states on close
   useEffect(() => {
     if (!isOpen) {
+      setSelectedUserId('');
+      setIsSidebarCollapsed(false);
       setMemberSearch('');
       setCategoryFilter('ALL');
       setActiveTab('HP_LOGS');
+      setMobileView('members');
     }
   }, [isOpen]);
 
@@ -233,7 +243,7 @@ const TeamHpPenaltyAuditModal: React.FC<TeamHpPenaltyAuditModalProps> = ({
                   <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">
                     สมุดเดินบัญชี HP (Running Balance) & ความถี่สะสมรายบุคคล
                   </h2>
-                  <p className="text-xs text-slate-500 font-semibold truncate">
+                  <p className="text-xs text-slate-500 font-normal truncate">
                     สำหรับผู้บริหาร (CEO) และผู้ดูแลระบบ (Admin) · รองรับการไล่ยอดคงเหลือสะสมและค่าเลือดติดลบ (Overkill)
                   </p>
                 </div>
@@ -250,9 +260,11 @@ const TeamHpPenaltyAuditModal: React.FC<TeamHpPenaltyAuditModalProps> = ({
 
             {/* 2. SCROLLABLE / SPLIT BODY */}
             <div className="flex-1 flex overflow-hidden min-h-0">
-              {/* LEFT SIDEBAR: MEMBER LIST */}
+              {/* LEFT SIDEBAR: MEMBER LIST (Auto-collapses once a member is selected) */}
               <HpAuditMemberSidebar
                 mobileView={mobileView}
+                isCollapsed={isSidebarCollapsed}
+                onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
                 memberSearch={memberSearch}
                 onMemberSearchChange={setMemberSearch}
                 memberSort={memberSort}
@@ -261,6 +273,7 @@ const TeamHpPenaltyAuditModal: React.FC<TeamHpPenaltyAuditModalProps> = ({
                 selectedUserId={selectedUserId}
                 onSelectMember={(userId) => {
                   setSelectedUserId(userId);
+                  setIsSidebarCollapsed(true);
                   setMobileView('detail');
                 }}
               />
@@ -275,6 +288,8 @@ const TeamHpPenaltyAuditModal: React.FC<TeamHpPenaltyAuditModalProps> = ({
                   <>
                     <HpAuditSummaryHeader
                       selectedMember={selectedMember}
+                      isSidebarCollapsed={isSidebarCollapsed}
+                      onExpandSidebar={() => setIsSidebarCollapsed(false)}
                       activeTab={activeTab}
                       onTabChange={setActiveTab}
                       categoryFilter={categoryFilter}
@@ -346,10 +361,15 @@ const TeamHpPenaltyAuditModal: React.FC<TeamHpPenaltyAuditModalProps> = ({
                     </AnimatePresence>
                   </>
                 ) : (
-                  <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400">
-                    <UserCheck className="w-12 h-12 mb-3 opacity-40" />
-                    <p className="text-sm font-bold">
-                      เลือกสมาชิกจากแถบด้านซ้ายเพื่อดูสมุดเดินบัญชี HP
+                  <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+                    <div className="w-16 h-16 rounded-3xl bg-slate-50 border border-slate-200/80 flex items-center justify-center mb-4">
+                      <UserCheck className="w-7 h-7 text-slate-400" />
+                    </div>
+                    <p className="text-base font-bold text-slate-700">
+                      ยังไม่ได้เลือกสมาชิกในทีม
+                    </p>
+                    <p className="text-xs text-slate-500 font-normal mt-1 max-w-sm">
+                      คลิกเลือกสมาชิกจากแถบรายชื่อด้านซ้าย เพื่อเปิดดูสมุดเดินบัญชี HP (Running Balance) และสรุปความถี่สะสมรายบุคคล
                     </p>
                   </div>
                 )}
@@ -364,4 +384,3 @@ const TeamHpPenaltyAuditModal: React.FC<TeamHpPenaltyAuditModalProps> = ({
 };
 
 export default TeamHpPenaltyAuditModal;
-

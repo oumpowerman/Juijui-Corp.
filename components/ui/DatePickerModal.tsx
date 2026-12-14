@@ -5,6 +5,7 @@ import { X, ChevronLeft, ChevronRight, Calendar, Info } from 'lucide-react';
 import { useMasterData } from '../../hooks/useMasterData';
 import { useUserSession } from '../../context/UserSessionContext';
 import { format, startOfDay, isBefore, isAfter, isSameDay } from 'date-fns';
+import FilterDropdown, { type FilterOption } from '../common/FilterDropdown';
 
 interface DatePickerModalProps {
     isOpen: boolean;
@@ -13,9 +14,12 @@ interface DatePickerModalProps {
     selectedDate?: Date;
     minDate?: Date;
     maxDate?: Date;
+    accent?: 'indigo' | 'pastel';
+    title?: string;
+    subtitle?: string;
 }
 
-export const DATE_PICKER_LOCALE: 'th' | 'en' = 'th'; // Change to 'en' for English!
+export const DATE_PICKER_LOCALE: 'th' | 'en' = 'th';
 
 const MONTHS_TH = [
     'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -42,7 +46,7 @@ const WEEKDAYS_EN = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
 export const formatDisplayDate = (dateStr: string | Date | undefined): string => {
     if (!dateStr) return DATE_PICKER_LOCALE === 'th' ? 'เลือกวันที่' : 'Select Date';
-    
+
     let date: Date;
     if (typeof dateStr === 'string') {
         const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -57,7 +61,7 @@ export const formatDisplayDate = (dateStr: string | Date | undefined): string =>
     } else {
         date = dateStr;
     }
-    
+
     if (isNaN(date.getTime())) return String(dateStr);
     const day = date.getDate();
     if (DATE_PICKER_LOCALE === 'th') {
@@ -76,18 +80,21 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
     onSelect,
     selectedDate,
     minDate,
-    maxDate
+    maxDate,
+    accent = 'indigo',
+    title,
+    subtitle,
 }) => {
-    // Current viewed year and month
     const [viewDate, setViewDate] = useState<Date>(() => selectedDate || new Date());
     const [hoveredDay, setHoveredDay] = useState<{ date: Date; info: string } | null>(null);
 
     const { annualHolidays, calendarExceptions } = useMasterData();
     const { currentUserProfile } = useUserSession();
 
-    // Memoize exceptions lookup map
+    const isPastel = accent === 'pastel';
+
     const exceptionsMap = useMemo(() => {
-        const map = new Map<string, any>();
+        const map = new Map<string, NonNullable<typeof calendarExceptions>[number]>();
         if (calendarExceptions) {
             for (const item of calendarExceptions) {
                 map.set(item.date, item);
@@ -96,9 +103,8 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
         return map;
     }, [calendarExceptions]);
 
-    // Memoize annual holidays lookup map
     const annualHolidaysMap = useMemo(() => {
-        const map = new Map<string, any>(); // key format: 'month-day'
+        const map = new Map<string, NonNullable<typeof annualHolidays>[number]>();
         if (annualHolidays) {
             for (const item of annualHolidays) {
                 if (item.isActive) {
@@ -109,7 +115,6 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
         return map;
     }, [annualHolidays]);
 
-    // Reset view date when modal opens with a selected date
     useEffect(() => {
         if (isOpen) {
             setViewDate(selectedDate || new Date());
@@ -117,20 +122,28 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
         }
     }, [isOpen, selectedDate]);
 
-    const viewYear = viewDate.getFullYear();
-    const viewMonth = viewDate.getMonth(); // 0-11
+    useEffect(() => {
+        if (!isOpen) return;
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isOpen, onClose]);
 
-    // Helper to get number of days in the month
+    const viewYear = viewDate.getFullYear();
+    const viewMonth = viewDate.getMonth();
+
     const daysInMonth = useMemo(() => {
         return new Date(viewYear, viewMonth + 1, 0).getDate();
     }, [viewYear, viewMonth]);
 
-    // Helper to get the weekday index of the first day of the month
     const firstDayIndex = useMemo(() => {
         return new Date(viewYear, viewMonth, 1).getDay();
     }, [viewYear, viewMonth]);
 
-    // Generate years for dropdown selector (Current Year - 5 to + 5)
     const yearsRange = useMemo(() => {
         const currentY = new Date().getFullYear();
         const yearsList: number[] = [];
@@ -140,6 +153,24 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
         return yearsList;
     }, []);
 
+    const monthOptions: FilterOption[] = useMemo(
+        () =>
+            THAI_MONTHS.map((m, index) => ({
+                key: String(index),
+                label: m,
+            })),
+        []
+    );
+
+    const yearOptions: FilterOption[] = useMemo(
+        () =>
+            yearsRange.map((y) => ({
+                key: String(y),
+                label: DATE_PICKER_LOCALE === 'th' ? `พ.ศ. ${y + 543}` : String(y),
+            })),
+        [yearsRange]
+    );
+
     const handlePrevMonth = () => {
         setViewDate(new Date(viewYear, viewMonth - 1, 1));
     };
@@ -148,19 +179,9 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
         setViewDate(new Date(viewYear, viewMonth + 1, 1));
     };
 
-    const handleMonthChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-        setViewDate(new Date(viewYear, parseInt(e.target.value), 1));
-    };
-
-    const handleYearChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-        setViewDate(new Date(parseInt(e.target.value), viewMonth, 1));
-    };
-
-    // Evaluate date type and properties
     const getDayInfo = (date: Date) => {
         const dateStr = format(date, 'yyyy-MM-dd');
 
-        // Level 1: Exceptions
         const exception = exceptionsMap.get(dateStr);
         if (exception) {
             if (exception.type === 'HOLIDAY') {
@@ -182,7 +203,6 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
             }
         }
 
-        // Level 2: Annual Holiday
         const holiday = annualHolidaysMap.get(`${date.getMonth() + 1}-${date.getDate()}`);
         if (holiday) {
             return {
@@ -194,45 +214,44 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
             };
         }
 
-        // Level 3: User's schedule
         const userWorkDays = currentUserProfile?.workDays || [1, 2, 3, 4, 5];
         const isWeeklyWorkday = userWorkDays.includes(date.getDay());
         if (!isWeeklyWorkday) {
             return {
                 type: 'weekly-off' as const,
-                color: 'bg-gray-50 text-gray-400 hover:bg-gray-100',
+                color: isPastel ? 'bg-slate-50/70 text-slate-400 hover:bg-rose-50/50' : 'bg-gray-50 text-gray-400 hover:bg-gray-100',
                 badge: 'bg-gray-400',
                 label: 'วันหยุดประจำสัปดาห์',
                 isWorking: false
             };
         }
 
-        // Normal Workday
         return {
             type: 'normal-work' as const,
-            color: 'bg-white text-gray-700 hover:bg-gray-50 ring-1 ring-gray-100',
-            badge: 'bg-indigo-500',
+            color: isPastel
+                ? 'bg-white text-slate-700 hover:bg-rose-50/70 ring-1 ring-pink-100/70'
+                : 'bg-white text-gray-700 hover:bg-gray-50 ring-1 ring-gray-100',
+            badge: isPastel ? 'bg-pink-400' : 'bg-indigo-500',
             label: 'วันทำงานปกติ',
             isWorking: true
         };
     };
 
-    // Render calendar days
     const daysArray = useMemo(() => {
-        const arr = [];
-        
-        // Pad days from previous month
+        const arr: Array<Date | null> = [];
         for (let i = 0; i < firstDayIndex; i++) {
             arr.push(null);
         }
-
-        // Current month days
         for (let i = 1; i <= daysInMonth; i++) {
             arr.push(new Date(viewYear, viewMonth, i));
         }
-
         return arr;
     }, [viewYear, viewMonth, daysInMonth, firstDayIndex]);
+
+    const resolvedTitle = title || (DATE_PICKER_LOCALE === 'th' ? 'เลือกวันที่ต้องการ' : 'Select Date');
+    const resolvedSubtitle =
+        subtitle ||
+        (DATE_PICKER_LOCALE === 'th' ? 'กรุณาเลือกวันที่ต้องการระบุ' : 'Please select the date to fill in the form');
 
     const modalContent = (
         <AnimatePresence>
@@ -242,97 +261,150 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="fixed inset-0 z-[13000] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+                    transition={{ duration: 0.18 }}
+                    className={`fixed inset-0 z-[13000] flex items-center justify-center p-4 backdrop-blur-[2px] ${
+                        isPastel ? 'bg-rose-950/20' : 'bg-black/40'
+                    }`}
                     onClick={onClose}
                 >
                     <motion.div
                         id="date-picker-modal-card"
-                        initial={{ opacity: 0, scale: 0.9, y: 20 }}
+                        initial={{ opacity: 0, scale: 0.96, y: 12 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.95, y: 15 }}
-                        transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-                        className="bg-white rounded-[2.5rem] shadow-2xl w-full max-w-md overflow-hidden flex flex-col max-h-[90vh]"
+                        exit={{ opacity: 0, scale: 0.97, y: 10 }}
+                        transition={{ type: 'spring', damping: 30, stiffness: 320 }}
+                        className={`bg-white w-full max-w-md overflow-hidden flex flex-col max-h-[90dvh] border shadow-2xl ${
+                            isPastel
+                                ? 'rounded-3xl border-pink-200/80'
+                                : 'rounded-[2.5rem] border-gray-100'
+                        }`}
                         onClick={(e) => e.stopPropagation()}
                     >
                         {/* Header */}
-                        <div className="p-6 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center shrink-0">
-                            <div className="flex items-center space-x-3">
-                                <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-2xl">
+                        <div
+                            className={`px-5 py-4 border-b flex justify-between items-center shrink-0 ${
+                                isPastel
+                                    ? 'bg-gradient-to-r from-rose-50/95 via-sky-50/75 to-violet-50/95 border-pink-100/90'
+                                    : 'border-gray-100 bg-gray-50/50'
+                            }`}
+                        >
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div
+                                    className={`p-2.5 rounded-2xl shrink-0 ${
+                                        isPastel
+                                            ? 'bg-white text-rose-500 border border-pink-100'
+                                            : 'bg-indigo-50 text-indigo-600'
+                                    }`}
+                                >
                                     <Calendar className="w-5 h-5" />
                                 </div>
-                                <div>
-                                    <h3 className="text-lg font-bold text-gray-800">
-                                        {DATE_PICKER_LOCALE === 'th' ? 'เลือกวันที่ต้องการ' : 'Select Date'}
+                                <div className="min-w-0">
+                                    <h3 className="text-base sm:text-lg font-bold text-slate-800 truncate">
+                                        {resolvedTitle}
                                     </h3>
-                                    <p className="text-xs text-gray-500">
-                                        {DATE_PICKER_LOCALE === 'th' ? 'กรุณาเลือกวันที่ต้องการระบุในฟอร์ม' : 'Please select the date to fill in the form'}
+                                    <p className="text-xs text-slate-500 truncate">
+                                        {resolvedSubtitle}
                                     </p>
                                 </div>
                             </div>
                             <button
                                 id="close-date-picker"
+                                type="button"
                                 onClick={onClose}
-                                className="p-2 hover:bg-gray-200 rounded-full transition-colors"
+                                aria-label="ปิดหน้าต่างเลือกวันที่"
+                                className={`p-2 rounded-xl transition-colors shrink-0 ${
+                                    isPastel
+                                        ? 'text-slate-500 hover:text-rose-700 hover:bg-white/80'
+                                        : 'hover:bg-gray-200 text-gray-400'
+                                }`}
                             >
-                                <X className="w-5 h-5 text-gray-400" />
+                                <X className="w-5 h-5" />
                             </button>
                         </div>
 
                         {/* Controls (Month/Year selectors) */}
-                        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between space-x-2 bg-white shrink-0">
+                        <div
+                            className={`px-4 sm:px-5 py-3 border-b flex items-center justify-between gap-2 bg-white shrink-0 ${
+                                isPastel ? 'border-pink-100/80' : 'border-gray-100'
+                            }`}
+                        >
                             <button
                                 id="prev-month-btn"
+                                type="button"
                                 onClick={handlePrevMonth}
-                                className="p-2 hover:bg-gray-100 rounded-xl border border-gray-100 text-gray-600 transition-all hover:scale-105 active:scale-95"
+                                aria-label="เดือนก่อนหน้า"
+                                className={`p-2 rounded-xl border transition-colors ${
+                                    isPastel
+                                        ? 'border-pink-200/80 text-slate-600 hover:bg-rose-50 hover:text-rose-700'
+                                        : 'border-gray-100 text-gray-600 hover:bg-gray-100'
+                                }`}
                             >
-                                <ChevronLeft className="w-5 h-5" />
+                                <ChevronLeft className="w-4 h-4" />
                             </button>
 
-                            <div className="flex items-center space-x-2">
-                                <select
-                                    id="month-select"
-                                    value={viewMonth}
-                                    onChange={handleMonthChange}
-                                    className="px-3 py-2 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
-                                >
-                                    {THAI_MONTHS.map((m, index) => (
-                                        <option key={m} value={index}>{m}</option>
-                                    ))}
-                                </select>
-
-                                <select
-                                    id="year-select"
-                                    value={viewYear}
-                                    onChange={handleYearChange}
-                                    className="px-3 py-2 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
-                                >
-                                    {yearsRange.map((y) => (
-                                        <option key={y} value={y}>
-                                            {DATE_PICKER_LOCALE === 'th' ? `พ.ศ. ${y + 543}` : y}
-                                        </option>
-                                    ))}
-                                </select>
+                            <div className="flex items-center gap-2 min-w-0 flex-1 justify-center">
+                                <FilterDropdown
+                                    label="เดือน"
+                                    value={String(viewMonth)}
+                                    onChange={(val) => setViewDate(new Date(viewYear, parseInt(val, 10), 1))}
+                                    options={monthOptions}
+                                    showAllOption={false}
+                                    clearable={false}
+                                    searchable={false}
+                                    usePortal
+                                    portalZIndexClass="z-[13020]"
+                                    size="sm"
+                                    accent={isPastel ? 'pastel' : 'indigo'}
+                                    panelWidthClass="w-48"
+                                    buttonClassName="min-w-[116px]"
+                                />
+                                <FilterDropdown
+                                    label="ปี"
+                                    value={String(viewYear)}
+                                    onChange={(val) => setViewDate(new Date(parseInt(val, 10), viewMonth, 1))}
+                                    options={yearOptions}
+                                    showAllOption={false}
+                                    clearable={false}
+                                    searchable={false}
+                                    usePortal
+                                    portalZIndexClass="z-[13020]"
+                                    size="sm"
+                                    accent={isPastel ? 'pastel' : 'indigo'}
+                                    panelWidthClass="w-40"
+                                    buttonClassName="min-w-[100px] tabular-nums"
+                                />
                             </div>
 
                             <button
                                 id="next-month-btn"
+                                type="button"
                                 onClick={handleNextMonth}
-                                className="p-2 hover:bg-gray-100 rounded-xl border border-gray-100 text-gray-600 transition-all hover:scale-105 active:scale-95"
+                                aria-label="เดือนถัดไป"
+                                className={`p-2 rounded-xl border transition-colors ${
+                                    isPastel
+                                        ? 'border-pink-200/80 text-slate-600 hover:bg-rose-50 hover:text-rose-700'
+                                        : 'border-gray-100 text-gray-600 hover:bg-gray-100'
+                                }`}
                             >
-                                <ChevronRight className="w-5 h-5" />
+                                <ChevronRight className="w-4 h-4" />
                             </button>
                         </div>
 
                         {/* Calendar Body (Grid) */}
-                        <div className="p-6 overflow-y-auto flex-1">
+                        <div className="p-4 sm:p-5 overflow-y-auto ultra-slim-scroll flex-1">
                             {/* Days of week header */}
                             <div className="grid grid-cols-7 gap-1 text-center mb-2">
                                 {WEEKDAYS.map((day, idx) => (
                                     <div
                                         key={idx}
                                         className={`text-xs font-bold py-1.5 ${
-                                            idx === 0 ? 'text-rose-500' : idx === 6 ? 'text-indigo-500' : 'text-gray-400'
+                                            idx === 0
+                                                ? 'text-rose-500'
+                                                : idx === 6
+                                                  ? isPastel
+                                                      ? 'text-violet-500'
+                                                      : 'text-indigo-500'
+                                                  : 'text-slate-400'
                                         }`}
                                     >
                                         {day}
@@ -341,7 +413,7 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
                             </div>
 
                             {/* Calendar Days */}
-                            <div className="grid grid-cols-7 gap-1.5">
+                            <div className="grid grid-cols-7 gap-1.5 tabular-nums">
                                 {daysArray.map((date, index) => {
                                     if (!date) {
                                         return <div key={`empty-${index}`} className="aspect-square" />;
@@ -350,12 +422,15 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
                                     const startOfDate = startOfDay(date);
                                     const isSelected = selectedDate ? isSameDay(startOfDate, startOfDay(selectedDate)) : false;
 
-                                    // Check constraints
                                     const isTooEarly = minDate ? isBefore(startOfDate, startOfDay(minDate)) : false;
                                     const isTooLate = maxDate ? isAfter(startOfDate, startOfDay(maxDate)) : false;
                                     const isDisabled = isTooEarly || isTooLate;
 
                                     const dayInfo = getDayInfo(date);
+
+                                    const selectedClass = isPastel
+                                        ? 'bg-pink-500 text-white shadow-md shadow-pink-200 ring-2 ring-pink-300 ring-offset-2 z-10'
+                                        : 'bg-indigo-600 text-white shadow-lg shadow-indigo-200 ring-2 ring-indigo-500 ring-offset-2 z-10';
 
                                     return (
                                         <button
@@ -386,19 +461,15 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
                                             onMouseLeave={() => {
                                                 setHoveredDay(null);
                                             }}
-                                            className={`
-                                                relative aspect-square rounded-2xl flex flex-col items-center justify-center text-sm font-bold transition-all duration-150
-                                                ${isDisabled 
-                                                    ? 'bg-gray-50 text-gray-300 opacity-40 cursor-not-allowed border-dashed border border-gray-100' 
+                                            className={`relative aspect-square rounded-2xl flex flex-col items-center justify-center text-sm font-bold transition-colors ${
+                                                isDisabled
+                                                    ? 'bg-gray-50 text-gray-300 opacity-40 cursor-not-allowed border-dashed border border-gray-100'
                                                     : isSelected
-                                                        ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200 ring-2 ring-indigo-500 ring-offset-2 z-10'
-                                                        : dayInfo.color
-                                                }
-                                            `}
+                                                      ? selectedClass
+                                                      : dayInfo.color
+                                            }`}
                                         >
                                             <span>{date.getDate()}</span>
-                                            
-                                            {/* Small color dot under day number */}
                                             {!isDisabled && !isSelected && (
                                                 <div className={`w-1.5 h-1.5 rounded-full mt-0.5 ${dayInfo.badge}`} />
                                             )}
@@ -408,29 +479,37 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
                             </div>
 
                             {/* Live Status indicator on hover / selected */}
-                            <div className="mt-6 p-4 bg-gray-50 rounded-2xl border border-gray-100 flex items-start space-x-2.5 min-h-[4.5rem]">
-                                <Info className="w-5 h-5 text-indigo-500 shrink-0 mt-0.5" />
-                                <div className="text-xs text-gray-600 leading-relaxed">
+                            <div
+                                className={`mt-4 p-3.5 rounded-2xl border flex items-start gap-2.5 min-h-[4rem] ${
+                                    isPastel
+                                        ? 'bg-rose-50/45 border-pink-100/80'
+                                        : 'bg-gray-50 border-gray-100'
+                                }`}
+                            >
+                                <Info className={`w-4 h-4 shrink-0 mt-0.5 ${isPastel ? 'text-rose-500' : 'text-indigo-500'}`} />
+                                <div className="text-xs text-slate-600 leading-relaxed min-w-0">
                                     {hoveredDay ? (
                                         <div>
-                                            <p className="font-bold text-gray-800">
-                                                {hoveredDay.date.getDate()} {THAI_MONTHS[hoveredDay.date.getMonth()]} {DATE_PICKER_LOCALE === 'th' ? `พ.ศ. ${hoveredDay.date.getFullYear() + 543}` : hoveredDay.date.getFullYear()}
+                                            <p className="font-bold text-slate-800 tabular-nums">
+                                                {hoveredDay.date.getDate()} {THAI_MONTHS[hoveredDay.date.getMonth()]}{' '}
+                                                {DATE_PICKER_LOCALE === 'th' ? `พ.ศ. ${hoveredDay.date.getFullYear() + 543}` : hoveredDay.date.getFullYear()}
                                             </p>
-                                            <p className="mt-0.5 text-gray-500">{hoveredDay.info}</p>
+                                            <p className="mt-0.5 text-slate-500">{hoveredDay.info}</p>
                                         </div>
                                     ) : selectedDate ? (
                                         <div>
-                                            <p className="font-bold text-gray-800">
+                                            <p className="font-bold text-slate-800">
                                                 {DATE_PICKER_LOCALE === 'th' ? 'วันที่เลือกไว้' : 'Selected Date'}
                                             </p>
-                                            <p className="mt-0.5">
-                                                {selectedDate.getDate()} {THAI_MONTHS[selectedDate.getMonth()]} {DATE_PICKER_LOCALE === 'th' ? `พ.ศ. ${selectedDate.getFullYear() + 543}` : selectedDate.getFullYear()} ({getDayInfo(selectedDate).label})
+                                            <p className="mt-0.5 tabular-nums">
+                                                {selectedDate.getDate()} {THAI_MONTHS[selectedDate.getMonth()]}{' '}
+                                                {DATE_PICKER_LOCALE === 'th' ? `พ.ศ. ${selectedDate.getFullYear() + 543}` : selectedDate.getFullYear()} ({getDayInfo(selectedDate).label})
                                             </p>
                                         </div>
                                     ) : (
-                                        <p className="text-gray-400 mt-1">
-                                            {DATE_PICKER_LOCALE === 'th' 
-                                                ? 'ชี้ที่วันที่ใด ๆ บนปฏิทินเพื่อดูคำอธิบายวันทำงาน/วันหยุด' 
+                                        <p className="text-slate-400 mt-0.5">
+                                            {DATE_PICKER_LOCALE === 'th'
+                                                ? 'ชี้ที่วันที่ใด ๆ บนปฏิทินเพื่อดูคำอธิบายวันทำงาน/วันหยุด'
                                                 : 'Hover over any date to see work/holiday information'}
                                         </p>
                                     )}
@@ -439,24 +518,30 @@ const DatePickerModal: React.FC<DatePickerModalProps> = ({
                         </div>
 
                         {/* Legend of Day Types */}
-                        <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 shrink-0">
-                            <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2.5">
+                        <div
+                            className={`px-5 py-3.5 border-t shrink-0 ${
+                                isPastel
+                                    ? 'bg-gradient-to-r from-rose-50/45 via-white to-violet-50/45 border-pink-100/80'
+                                    : 'bg-gray-50 border-gray-100'
+                            }`}
+                        >
+                            <h4 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                                 {DATE_PICKER_LOCALE === 'th' ? 'คำอธิบายสีปฏิทิน' : 'Calendar Legend'}
                             </h4>
-                            <div className="grid grid-cols-2 gap-2 text-[11px] font-medium text-gray-500">
-                                <div className="flex items-center space-x-2">
+                            <div className="grid grid-cols-2 gap-1.5 text-[11px] font-medium text-slate-500">
+                                <div className="flex items-center gap-2">
                                     <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block shrink-0" />
                                     <span>{DATE_PICKER_LOCALE === 'th' ? 'วันหยุดประจำปี' : 'Annual Holiday'}</span>
                                 </div>
-                                <div className="flex items-center space-x-2">
+                                <div className="flex items-center gap-2">
                                     <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block shrink-0" />
                                     <span>{DATE_PICKER_LOCALE === 'th' ? 'วันหยุดพิเศษ' : 'Special Holiday'}</span>
                                 </div>
-                                <div className="flex items-center space-x-2">
+                                <div className="flex items-center gap-2">
                                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block shrink-0" />
                                     <span>{DATE_PICKER_LOCALE === 'th' ? 'วันทำงานพิเศษ' : 'Special Workday'}</span>
                                 </div>
-                                <div className="flex items-center space-x-2">
+                                <div className="flex items-center gap-2">
                                     <span className="w-2.5 h-2.5 rounded-full bg-gray-400 inline-block shrink-0" />
                                     <span>{DATE_PICKER_LOCALE === 'th' ? 'วันหยุดประจำสัปดาห์' : 'Weekly Off'}</span>
                                 </div>

@@ -46,7 +46,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         if (!isModuleAllowed(item.view)) return false;
         // Tier 2: Organization Admin Sidebar Control check
         if (!activeViews || activeViews.length === 0) return true;
-        return activeViews.includes(item.view) || item.view === 'COMPANY_CHECKLIST';
+        return activeViews.includes(item.view) || item.view === 'COMPANY_CHECKLIST' || item.view === 'PROJECT_CALENDAR';
       });
       return {
         ...group,

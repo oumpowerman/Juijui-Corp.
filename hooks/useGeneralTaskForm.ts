@@ -36,6 +36,7 @@ export const useGeneralTaskForm = ({ initialData, selectedDate, masterOptions, o
     // Hidden Fields (Preservation) & Linking
     const [contentId, setContentId] = useState<string | undefined>(undefined);
     const [roadmapId, setRoadmapId] = useState<string | undefined>(undefined);
+    const [projectId, setProjectId] = useState<string | null | undefined>(undefined);
     const [showOnBoard, setShowOnBoard] = useState(true);
 
     // Script Linking
@@ -72,6 +73,7 @@ export const useGeneralTaskForm = ({ initialData, selectedDate, masterOptions, o
             // Link & Board State
             setContentId(initialData.contentId);
             setRoadmapId(initialData.roadmapId);
+            setProjectId(initialData.projectId ?? null);
             setShowOnBoard(initialData.showOnBoard || false);
             setScriptId(initialData.scriptId);
             
@@ -101,6 +103,7 @@ export const useGeneralTaskForm = ({ initialData, selectedDate, masterOptions, o
             
             setContentId(undefined);
             setRoadmapId(initialData?.roadmapId);
+            setProjectId(initialData?.projectId ?? null);
             setShowOnBoard(true);
             setScriptId(undefined);
             
@@ -174,6 +177,12 @@ export const useGeneralTaskForm = ({ initialData, selectedDate, masterOptions, o
                 // Context / Parent Link (CRITICAL FIX)
                 contentId: contentId,
                 roadmapId: roadmapId,
+                projectId: projectId ?? null,
+                phaseId: initialData?.phaseId ?? null,
+                dependsOnTaskId: initialData?.dependsOnTaskId ?? null,
+                isMilestone: initialData?.isMilestone ?? false,
+                workstream: initialData?.workstream,
+                checklistItems: initialData?.checklistItems,
                 showOnBoard: showOnBoard,
                 
                 // Script Link
@@ -233,6 +242,7 @@ export const useGeneralTaskForm = ({ initialData, selectedDate, masterOptions, o
         importance, setImportance,
         
         contentId, handleSetParentProject,
+        projectId, setProjectId,
         showOnBoard, setShowOnBoard,
         scriptId, setScriptId,
         

@@ -27,7 +27,7 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
   return (
     <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4">
       {isDeathLoading ? (
-        <div className="py-20 text-center text-xs font-bold text-slate-500">
+        <div className="py-20 text-center text-xs font-normal text-slate-500">
           กำลังโหลดบันทึกประวัติการตาย...
         </div>
       ) : deathLogs.length === 0 ? (
@@ -36,7 +36,7 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
           <p className="text-sm sm:text-base font-bold text-slate-800">
             สมาชิกคนนี้ยังไม่เคย HP หมด
           </p>
-          <p className="text-xs text-slate-500 font-semibold mt-1">
+          <p className="text-xs text-slate-500 font-normal mt-1">
             เมื่อใดที่ HP ลดลงจนถึง 0 ระบบจะถ่าย Snapshot งานที่ค้างและแผลทั้งหมดเก็บไว้ที่นี่อัตโนมัติ
           </p>
         </div>
@@ -52,7 +52,7 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
                   onClick={() => onSelectDeathLog(dLog)}
                   className={`px-4 py-2.5 rounded-2xl border text-left transition-all shrink-0 flex items-center gap-2.5 ${
                     isSelected
-                      ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
                       : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300'
                   }`}
                 >
@@ -62,7 +62,7 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
                       ตายครั้งที่ {dLog.deathNumber}
                     </p>
                     <p
-                      className={`text-[10px] font-semibold mt-1 tabular-nums leading-none ${
+                      className={`text-[10px] font-normal mt-1 tabular-nums leading-none ${
                         isSelected ? 'text-rose-100' : 'text-slate-400'
                       }`}
                     >
@@ -84,7 +84,7 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
                   <h4 className="text-sm sm:text-base font-bold text-rose-600">
                     ลำดับเหตุการณ์ที่ทำให้ HP หมด (ครั้งที่ {selectedDeathLog.deathNumber})
                   </h4>
-                  <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                  <span className="text-xs font-normal text-slate-500 tabular-nums">
                     บันทึกเมื่อ{' '}
                     {format(selectedDeathLog.createdAt, 'dd MMM yyyy HH:mm', {
                       locale: th
@@ -92,7 +92,7 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-12 px-3.5 pb-2 border-b border-slate-200 text-[11px] font-bold text-slate-500">
+                <div className="grid grid-cols-12 px-3.5 pb-2 border-b border-slate-200 text-xs font-normal text-slate-400">
                   <span className="col-span-8">สาเหตุ</span>
                   <span className="col-span-2 text-right">HP ลด</span>
                   <span className="col-span-2 text-right">สะสม</span>
@@ -108,15 +108,17 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
                         onClick={() => onToggleExpandPenalty(idx)}
                         className={`rounded-2xl border px-3.5 py-3 cursor-pointer transition-colors ${
                           isFinal
-                            ? 'bg-rose-50/90 border-rose-300 ring-1 ring-rose-400/30'
+                            ? 'bg-rose-50/80 border-rose-300 ring-1 ring-rose-400/20'
                             : 'bg-white border-slate-200 hover:bg-slate-50'
                         }`}
                       >
                         <div className="grid grid-cols-12 items-center gap-2">
                           <div className="col-span-8 pr-2 min-w-0">
                             <p
-                              className={`text-xs sm:text-sm font-bold ${
-                                isFinal ? 'text-rose-700' : 'text-slate-800'
+                              className={`text-xs sm:text-sm ${
+                                isFinal
+                                  ? 'text-rose-700 font-bold'
+                                  : 'text-slate-700 font-normal'
                               } ${
                                 isExpanded
                                   ? 'whitespace-normal break-words'
@@ -126,7 +128,7 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
                               {penalty.description}
                             </p>
                             {penalty.createdAt && (
-                              <p className="text-[11px] font-semibold text-slate-500 mt-0.5 tabular-nums">
+                              <p className="text-[11px] font-normal text-slate-400 mt-0.5 tabular-nums">
                                 {format(
                                   new Date(penalty.createdAt),
                                   'dd MMM yyyy HH:mm',
@@ -168,9 +170,9 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
                       (t: any, i: number) => (
                         <div
                           key={t.id || i}
-                          className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-white border border-amber-200/70 text-xs sm:text-sm font-semibold"
+                          className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-white border border-amber-200/70 text-xs sm:text-sm"
                         >
-                          <span className="text-slate-800 truncate flex-1 min-w-0">
+                          <span className="text-slate-700 font-normal truncate flex-1 min-w-0">
                             {t.title || 'งานไม่มีชื่อ'}
                           </span>
                           <span className="text-amber-700 font-bold tabular-nums shrink-0">
@@ -186,7 +188,7 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
               {/* Stats Snapshot at Death */}
               <div className="grid grid-cols-3 gap-3">
                 <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 text-center">
-                  <p className="text-[11px] font-semibold text-slate-500">
+                  <p className="text-xs font-normal text-slate-500">
                     Level ตอน HP หมด
                   </p>
                   <p className="text-base sm:text-lg font-bold text-indigo-600 tabular-nums mt-0.5">
@@ -197,7 +199,7 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
                   </p>
                 </div>
                 <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 text-center">
-                  <p className="text-[11px] font-semibold text-slate-500">
+                  <p className="text-xs font-normal text-slate-500">
                     XP ตอน HP หมด
                   </p>
                   <p className="text-base sm:text-lg font-bold text-amber-600 tabular-nums mt-0.5">
@@ -207,7 +209,7 @@ const HpDeathSnapshotTab: React.FC<HpDeathSnapshotTabProps> = ({
                   </p>
                 </div>
                 <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 text-center">
-                  <p className="text-[11px] font-semibold text-slate-500">
+                  <p className="text-xs font-normal text-slate-500">
                     Coins ตอน HP หมด
                   </p>
                   <p className="text-base sm:text-lg font-bold text-emerald-600 tabular-nums mt-0.5">

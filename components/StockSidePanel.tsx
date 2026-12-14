@@ -9,6 +9,7 @@ import { format, startOfDay, endOfDay } from 'date-fns';
 import StockFilterModal from './stock/StockFilterModal';
 import { supabase } from '../lib/supabase';
 import { CONTENT_SUMMARY_FIELDS, mapContentRowToTask } from '../lib/taskSchema';
+import { startCalendarDrag, resolveCalendarDragPayload, clearCalendarDrag } from '../utils/calendarDragStore';
 
 interface StockSidePanelProps {
     isOpen: boolean;
@@ -286,15 +287,22 @@ const StockSidePanel: React.FC<StockSidePanelProps> = ({
 
     // --- Helpers ---
     const handleDragStart = (e: React.DragEvent, task: Task) => {
-        e.dataTransfer.setData('source', 'ContentStock'); 
-        e.dataTransfer.setData('taskId', task.id);
-        e.dataTransfer.setData('taskData', JSON.stringify(task));
-        e.dataTransfer.effectAllowed = 'move';
+        startCalendarDrag(e, {
+            taskId: task.id,
+            source: 'ContentStock',
+            task,
+            workboxData: {
+                title: task.title,
+                type: task.type,
+                content_id: task.id,
+            },
+        });
         e.currentTarget.classList.add('opacity-50');
     };
 
     const handleDragEnd = (e: React.DragEvent) => {
         e.currentTarget.classList.remove('opacity-50');
+        clearCalendarDrag();
     };
 
     const handleGlobalDragEnter = (e: React.DragEvent) => {
@@ -309,35 +317,21 @@ const StockSidePanel: React.FC<StockSidePanelProps> = ({
 
     const handleGlobalDragOver = (e: React.DragEvent) => {
         e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
+        try {
+            e.dataTransfer.dropEffect = 'move';
+        } catch {
+            // Ignore browser restrictions on dropEffect
+        }
     };
 
     const handleGlobalDrop = (e: React.DragEvent) => {
         e.preventDefault();
         setDragCounter(0);
-        const taskId = e.dataTransfer.getData("taskId");
-        const source = e.dataTransfer.getData("source");
-        
-        if (taskId && source !== "ContentStock") {
-            let task = tasks.find(t => t.id === taskId);
-            
-            // Fallback deserialization from native drag transfer payload
-            if (!task) {
-                const taskDataStr = e.dataTransfer.getData("taskData");
-                if (taskDataStr) {
-                    try {
-                        const parsed = JSON.parse(taskDataStr);
-                        if (parsed.startDate) parsed.startDate = new Date(parsed.startDate);
-                        if (parsed.endDate) parsed.endDate = new Date(parsed.endDate);
-                        if (parsed.shootDate) parsed.shootDate = new Date(parsed.shootDate);
-                        if (parsed.createdAt) parsed.createdAt = new Date(parsed.createdAt);
-                        if (parsed.updatedAt) parsed.updatedAt = new Date(parsed.updatedAt);
-                        task = parsed;
-                    } catch (err) {
-                        console.error("Failed to parse taskData in StockSidePanel:", err);
-                    }
-                }
-            }
+        const { taskId, source, task: fallbackTask } = resolveCalendarDragPayload(e);
+        clearCalendarDrag();
+
+        if (taskId && source !== 'ContentStock') {
+            const task = tasks.find(t => t.id === taskId) || fallbackTask;
 
             if (task && onMoveTask) {
                 onMoveTask({

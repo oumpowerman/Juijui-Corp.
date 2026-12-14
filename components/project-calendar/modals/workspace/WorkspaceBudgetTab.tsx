@@ -1,11 +1,29 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { AlertTriangle, Plus, Trash2, Wallet } from 'lucide-react';
-import { Project, ProjectExpense, ProjectExpenseType } from '../../../../types/project';
+import {
+    AlertTriangle,
+    Check,
+    Pencil,
+    Plus,
+    Sparkles,
+    Trash2,
+    Wallet,
+    X,
+} from 'lucide-react';
+import {
+    Project,
+    ProjectExpense,
+    ProjectExpenseType,
+    ProjectFormInput,
+} from '../../../../types/project';
 import {
     PROJECT_EXPENSE_CATEGORIES,
     PROJECT_EXPENSE_TYPE_META,
 } from '../../../../constants/projectConstants';
+import {
+    WORKSPACE_EXPENSE_QUICK_PRESETS,
+    type WorkspaceExpenseQuickPreset,
+} from '../../../../constants/projectWorkspacePresets';
 import { formatThb } from '../../../../utils/projectPortfolioUtils';
 import { formatDisplayDate } from '../../../ui/DatePickerModal';
 import PastelDateTrigger from '../../PastelDateTrigger';
@@ -15,6 +33,7 @@ interface WorkspaceBudgetTabProps {
     project: Project;
     expenses: ProjectExpense[];
     isLoading: boolean;
+    onUpdateProject: (projectId: string, partial: Partial<ProjectFormInput>) => Promise<boolean>;
     onAddExpense: (input: {
         projectId: string;
         title: string;
@@ -46,6 +65,7 @@ export const WorkspaceBudgetTab: React.FC<WorkspaceBudgetTabProps> = ({
     project,
     expenses,
     isLoading,
+    onUpdateProject,
     onAddExpense,
     onDeleteExpense,
 }) => {
@@ -57,9 +77,20 @@ export const WorkspaceBudgetTab: React.FC<WorkspaceBudgetTabProps> = ({
     const [vendorName, setVendorName] = useState(() => project.vendorName || '');
     const [isSaving, setIsSaving] = useState(false);
 
+    // Inline Budget Cap editor state
+    const [isEditingCap, setIsEditingCap] = useState(false);
+    const [capInput, setCapInput] = useState(() =>
+        project.budgetAmount ? String(project.budgetAmount) : ''
+    );
+    const [isSavingCap, setIsSavingCap] = useState(false);
+
+    const amountInputRef = useRef<HTMLInputElement | null>(null);
+
     useEffect(() => {
         setVendorName(project.vendorName || '');
-    }, [project.id, project.vendorName]);
+        setCapInput(project.budgetAmount ? String(project.budgetAmount) : '');
+        setIsEditingCap(false);
+    }, [project.id, project.vendorName, project.budgetAmount]);
 
     const totals = useMemo(() => {
         let paid = 0;
@@ -71,13 +102,70 @@ export const WorkspaceBudgetTab: React.FC<WorkspaceBudgetTabProps> = ({
             else planned += e.amount;
         });
         const actualAndCommitted = paid + committed;
+        const allSum = paid + committed + planned;
         const cap = project.budgetAmount || 0;
         const remaining = cap - actualAndCommitted;
         const overBudget = cap > 0 && actualAndCommitted > cap;
         const paidPct = cap > 0 ? Math.min(100, Math.round((paid / cap) * 100)) : 0;
-        const committedPct = cap > 0 ? Math.min(100 - paidPct, Math.round((committed / cap) * 100)) : 0;
-        return { paid, committed, planned, actualAndCommitted, cap, remaining, overBudget, paidPct, committedPct };
+        const committedPct =
+            cap > 0 ? Math.min(100 - paidPct, Math.round((committed / cap) * 100)) : 0;
+        const plannedPct =
+            cap > 0 ? Math.min(100 - paidPct - committedPct, Math.round((planned / cap) * 100)) : 0;
+        return {
+            paid,
+            committed,
+            planned,
+            actualAndCommitted,
+            allSum,
+            cap,
+            remaining,
+            overBudget,
+            paidPct,
+            committedPct,
+            plannedPct,
+        };
     }, [expenses, project.budgetAmount]);
+
+    const categoryBreakdown = useMemo(() => {
+        if (expenses.length === 0) return [];
+        const sumByCat = new Map<string, number>();
+        expenses.forEach((e) => {
+            sumByCat.set(e.category, (sumByCat.get(e.category) || 0) + e.amount);
+        });
+        const grandTotal = totals.allSum || 1;
+        return Array.from(sumByCat.entries())
+            .map(([key, amount]) => ({
+                key,
+                label:
+                    PROJECT_EXPENSE_CATEGORIES.find((c) => c.key === key)?.label || key,
+                amount,
+                pct: Math.round((amount / grandTotal) * 100),
+            }))
+            .sort((a, b) => b.amount - a.amount);
+    }, [expenses, totals.allSum]);
+
+    const handleSaveCap = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmed = capInput.trim();
+        const parsed = trimmed === '' ? 0 : Number(trimmed);
+        if (!Number.isFinite(parsed) || parsed < 0) return;
+
+        setIsSavingCap(true);
+        const ok = await onUpdateProject(project.id, { budgetAmount: parsed });
+        setIsSavingCap(false);
+        if (ok) {
+            setIsEditingCap(false);
+        }
+    };
+
+    const handleApplyExpensePreset = (preset: WorkspaceExpenseQuickPreset) => {
+        setTitle(preset.title);
+        setCategory(preset.category);
+        setExpenseType(preset.expenseType);
+        window.setTimeout(() => {
+            amountInputRef.current?.focus();
+        }, 40);
+    };
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -102,25 +190,76 @@ export const WorkspaceBudgetTab: React.FC<WorkspaceBudgetTabProps> = ({
     };
 
     return (
-        <div className="space-y-4">
-            {/* Budget Progress & Breakdown */}
-            <div className="p-3.5 rounded-2xl border border-pink-100/90 bg-white space-y-3">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
+        <div className="flex-1 flex flex-col space-y-3.5 min-h-full">
+            {/* Budget Progress & Inline Cap Editor */}
+            <div className="p-3.5 rounded-2xl border border-pink-100/90 bg-white space-y-3 shrink-0">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
                     <div>
-                        <p className="text-[11px] font-semibold text-slate-400">งบที่ตั้งไว้</p>
-                        <p className="text-sm sm:text-base font-bold text-slate-800">
-                            {totals.cap > 0 ? formatThb(totals.cap) : 'ไม่จำกัด'}
-                        </p>
+                        <div className="flex items-center justify-between gap-1">
+                            <p className="text-[11px] font-semibold text-slate-400">เพดานงบที่ตั้งไว้</p>
+                            {!isEditingCap && (
+                                <button
+                                    type="button"
+                                    onClick={() => setIsEditingCap(true)}
+                                    className="text-[10px] font-bold text-violet-600 hover:text-violet-800 inline-flex items-center gap-0.5 transition-colors"
+                                >
+                                    <Pencil className="w-2.5 h-2.5" />
+                                    {totals.cap > 0 ? 'แก้' : 'ตั้งงบ'}
+                                </button>
+                            )}
+                        </div>
+                        {isEditingCap ? (
+                            <form
+                                onSubmit={handleSaveCap}
+                                className="flex items-center gap-1 mt-1"
+                            >
+                                <input
+                                    type="number"
+                                    min={0}
+                                    step="100"
+                                    value={capInput}
+                                    onChange={(e) => setCapInput(e.target.value)}
+                                    placeholder="บาท"
+                                    autoFocus
+                                    className="w-full min-w-0 px-2 py-1 rounded-lg border border-violet-300 bg-violet-50/30 text-xs font-bold tabular-nums text-slate-800 outline-none"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={isSavingCap}
+                                    aria-label="บันทึกเพดานงบ"
+                                    className="p-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white shrink-0 transition-colors"
+                                >
+                                    <Check className="w-3 h-3" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setCapInput(
+                                            project.budgetAmount ? String(project.budgetAmount) : ''
+                                        );
+                                        setIsEditingCap(false);
+                                    }}
+                                    aria-label="ยกเลิก"
+                                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 shrink-0 transition-colors"
+                                >
+                                    <X className="w-3 h-3" />
+                                </button>
+                            </form>
+                        ) : (
+                            <p className="text-sm sm:text-base font-bold text-slate-800 mt-0.5">
+                                {totals.cap > 0 ? formatThb(totals.cap) : 'ยังไม่กำหนด'}
+                            </p>
+                        )}
                     </div>
                     <div>
                         <p className="text-[11px] font-semibold text-slate-400">จ่ายจริงแล้ว (Paid)</p>
-                        <p className="text-sm sm:text-base font-bold text-rose-700">
+                        <p className="text-sm sm:text-base font-bold text-rose-700 mt-0.5">
                             {formatThb(totals.paid)}
                         </p>
                     </div>
                     <div>
                         <p className="text-[11px] font-semibold text-slate-400">มัดจำ / PO (Committed)</p>
-                        <p className="text-sm sm:text-base font-bold text-amber-700">
+                        <p className="text-sm sm:text-base font-bold text-amber-700 mt-0.5">
                             {formatThb(totals.committed)}
                         </p>
                     </div>
@@ -129,7 +268,7 @@ export const WorkspaceBudgetTab: React.FC<WorkspaceBudgetTabProps> = ({
                             {totals.overBudget ? 'เกินงบประมาณ' : 'งบคงเหลือ'}
                         </p>
                         <p
-                            className={`text-sm sm:text-base font-bold ${
+                            className={`text-sm sm:text-base font-bold mt-0.5 ${
                                 totals.overBudget ? 'text-rose-600' : 'text-emerald-700'
                             }`}
                         >
@@ -142,6 +281,7 @@ export const WorkspaceBudgetTab: React.FC<WorkspaceBudgetTabProps> = ({
                     </div>
                 </div>
 
+                {/* Stacked Bar */}
                 {totals.cap > 0 && (
                     <div className="space-y-1.5">
                         <div className="h-2.5 rounded-full bg-rose-50 border border-pink-100 overflow-hidden flex">
@@ -153,13 +293,52 @@ export const WorkspaceBudgetTab: React.FC<WorkspaceBudgetTabProps> = ({
                                 className="h-full bg-amber-300"
                                 style={{ width: `${totals.committedPct}%` }}
                             />
+                            <div
+                                className="h-full bg-sky-300"
+                                style={{ width: `${totals.plannedPct}%` }}
+                            />
                         </div>
-                        {totals.overBudget && (
-                            <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
-                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                                ยอดใช้จ่ายจริงและ PO รวมกันเกินงบที่ตั้งไว้แล้ว
-                            </p>
-                        )}
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums">
+                            <div className="flex flex-wrap items-center gap-3">
+                                <span className="inline-flex items-center gap-1">
+                                    <span className="w-2 h-2 rounded-full bg-rose-400" />
+                                    จ่ายจริง {totals.paidPct}%
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                    <span className="w-2 h-2 rounded-full bg-amber-300" />
+                                    มัดจำ/PO {totals.committedPct}%
+                                </span>
+                                {totals.planned > 0 && (
+                                    <span className="inline-flex items-center gap-1">
+                                        <span className="w-2 h-2 rounded-full bg-sky-300" />
+                                        ประมาณการ {formatThb(totals.planned)}
+                                    </span>
+                                )}
+                            </div>
+                            {totals.overBudget && (
+                                <span className="font-semibold text-rose-600 inline-flex items-center gap-1">
+                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                    เกินเพดานงบแล้ว
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {/* Per-Category Breakdown Strip */}
+                {categoryBreakdown.length > 0 && (
+                    <div className="pt-2.5 border-t border-pink-100/70 flex flex-wrap gap-2">
+                        {categoryBreakdown.map((item) => (
+                            <div
+                                key={item.key}
+                                className="px-2.5 py-1.5 rounded-xl bg-rose-50/40 border border-pink-100/80 text-[11px] flex items-center gap-1.5 tabular-nums"
+                            >
+                                <span className="font-semibold text-slate-700">{item.label}</span>
+                                <span className="text-slate-300">·</span>
+                                <span className="font-bold text-rose-800">{formatThb(item.amount)}</span>
+                                <span className="text-slate-400">({item.pct}%)</span>
+                            </div>
+                        ))}
                     </div>
                 )}
             </div>
@@ -167,7 +346,7 @@ export const WorkspaceBudgetTab: React.FC<WorkspaceBudgetTabProps> = ({
             {/* Add Expense Form */}
             <form
                 onSubmit={handleSubmit}
-                className="p-3.5 rounded-2xl border border-pink-100/90 bg-rose-50/30 space-y-2.5"
+                className="p-3.5 rounded-2xl border border-pink-100/90 bg-rose-50/30 space-y-2.5 shrink-0"
             >
                 <h4 className="text-xs font-bold text-slate-800">บันทึกรายการงบ / ค่าใช้จ่ายโปรเจกต์</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -211,6 +390,7 @@ export const WorkspaceBudgetTab: React.FC<WorkspaceBudgetTabProps> = ({
                         />
                     </div>
                     <input
+                        ref={amountInputRef}
                         type="number"
                         min={0}
                         step="1"
@@ -245,17 +425,44 @@ export const WorkspaceBudgetTab: React.FC<WorkspaceBudgetTabProps> = ({
                 </div>
             </form>
 
-            {/* Expenses Ledger */}
+            {/* Full-Height Expenses Ledger or Quick-Start Empty State */}
             {isLoading ? (
-                <div className="h-28 rounded-2xl border border-pink-100 bg-rose-50/25 animate-pulse" />
+                <div className="flex-1 min-h-[140px] rounded-2xl border border-pink-100 bg-rose-50/25 animate-pulse" />
             ) : expenses.length === 0 ? (
-                <div className="py-8 text-center rounded-2xl border border-dashed border-pink-200 bg-rose-50/15 space-y-1.5">
-                    <Wallet className="w-7 h-7 mx-auto text-pink-300" />
-                    <p className="text-xs font-bold text-slate-700">ยังไม่มีรายการงบประมาณในโปรเจกต์นี้</p>
-                    <p className="text-[11px] text-slate-400">บันทึกรายการประมาณการ มัดจำ หรือจ่ายจริงด้านบน</p>
+                <div className="flex-1 flex flex-col justify-center items-center text-center p-5 rounded-2xl border border-dashed border-pink-200/90 bg-white/85 gap-4">
+                    <div className="space-y-1.5 max-w-md">
+                        <div className="w-10 h-10 mx-auto rounded-2xl bg-pink-50 border border-pink-200/70 text-pink-500 flex items-center justify-center">
+                            <Wallet className="w-5 h-5" />
+                        </div>
+                        <p className="text-sm font-bold text-slate-800">
+                            ยังไม่มีรายการค่าใช้จ่ายในโปรเจกต์นี้
+                        </p>
+                        <p className="text-xs text-slate-500">
+                            กดเลือกรายการยอดนิยมด้านล่างเพื่อเติมข้อมูลลงฟอร์มด้านบนอัตโนมัติ แล้วใส่ยอดเงินเพื่อบันทึกได้ทันที
+                        </p>
+                    </div>
+
+                    <div className="w-full max-w-2xl space-y-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
+                            <Sparkles className="w-3.5 h-3.5 text-violet-500" />
+                            รายการค่าใช้จ่ายยอดนิยม (คลิกเพื่อเติมลงฟอร์ม)
+                        </span>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                            {WORKSPACE_EXPENSE_QUICK_PRESETS.map((preset) => (
+                                <button
+                                    key={preset.key}
+                                    type="button"
+                                    onClick={() => handleApplyExpensePreset(preset)}
+                                    className="px-3 py-1.5 rounded-xl border border-pink-200/80 bg-rose-50/35 hover:bg-pink-100/70 hover:border-pink-300 text-xs font-semibold text-rose-900 transition-colors"
+                                >
+                                    {preset.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
                 </div>
             ) : (
-                <div className="rounded-2xl border border-pink-100/90 bg-white overflow-x-auto ultra-slim-scroll">
+                <div className="flex-1 rounded-2xl border border-pink-100/90 bg-white overflow-x-auto ultra-slim-scroll">
                     <table className="w-full text-left border-collapse min-w-[540px]">
                         <thead>
                             <tr className="border-b border-pink-100/80 bg-rose-50/40 text-[11px] font-bold text-slate-500">
@@ -315,4 +522,5 @@ export const WorkspaceBudgetTab: React.FC<WorkspaceBudgetTabProps> = ({
         </div>
     );
 };
+
 export default WorkspaceBudgetTab;

@@ -12,10 +12,12 @@ export interface BaseModalProps {
     subtitle?: string;
     headerIcon?: React.ReactNode;
     headerActions?: React.ReactNode;
+    subHeader?: React.ReactNode;
     footer?: React.ReactNode;
     children: React.ReactNode;
     size?: BaseModalSize;
     tone?: 'pastel' | 'neutral';
+    fixedHeight?: boolean;
     zIndexClass?: string;
     bodyClassName?: string;
     closeOnEscape?: boolean;
@@ -32,15 +34,23 @@ const SIZE_CLASSES: Record<BaseModalSize, string> = {
     '4xl': 'sm:max-w-4xl',
 };
 
+const modalRootVariants: Variants = {
+    hidden: {},
+    visible: {},
+    exit: {
+        transition: { duration: 0.22 },
+    },
+};
+
 const backdropVariants: Variants = {
     hidden: { opacity: 0 },
     visible: {
         opacity: 1,
-        transition: { duration: 0.18, ease: 'easeOut' },
+        transition: { duration: 0.2, ease: 'easeOut' },
     },
     exit: {
         opacity: 0,
-        transition: { duration: 0.15, ease: 'easeIn' },
+        transition: { duration: 0.18, ease: 'easeIn' },
     },
 };
 
@@ -58,27 +68,29 @@ const mobileSheetVariants: Variants = {
     exit: {
         y: '100%',
         transition: {
-            duration: 0.2,
+            duration: 0.22,
             ease: [0.4, 0, 1, 1] as const,
         },
     },
 };
 
 const desktopDialogVariants: Variants = {
-    hidden: { opacity: 0, scale: 0.98 },
+    hidden: { opacity: 0, scale: 0.96, y: 8 },
     visible: {
         opacity: 1,
         scale: 1,
+        y: 0,
         transition: {
-            duration: 0.18,
+            duration: 0.2,
             ease: [0.16, 1, 0.3, 1] as const,
         },
     },
     exit: {
         opacity: 0,
-        scale: 0.98,
+        scale: 0.96,
+        y: 8,
         transition: {
-            duration: 0.14,
+            duration: 0.18,
             ease: [0.4, 0, 1, 1] as const,
         },
     },
@@ -91,10 +103,12 @@ export const BaseModal: React.FC<BaseModalProps> = ({
     subtitle,
     headerIcon,
     headerActions,
+    subHeader,
     footer,
     children,
     size = 'lg',
     tone = 'pastel',
+    fixedHeight = false,
     zIndexClass = 'z-50',
     bodyClassName = 'px-4 sm:px-5 py-4',
     closeOnEscape = true,
@@ -141,7 +155,12 @@ export const BaseModal: React.FC<BaseModalProps> = ({
     return createPortal(
         <AnimatePresence>
             {isOpen && (
-                <div
+                <motion.div
+                    key="ui-base-modal-root"
+                    variants={modalRootVariants}
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
                     role="dialog"
                     aria-modal="true"
                     aria-label={title || 'หน้าต่างโต้ตอบ'}
@@ -150,9 +169,6 @@ export const BaseModal: React.FC<BaseModalProps> = ({
                     <motion.div
                         key="ui-base-modal-backdrop"
                         variants={backdropVariants}
-                        initial="hidden"
-                        animate="visible"
-                        exit="exit"
                         onClick={closeOnBackdropClick ? onClose : undefined}
                         className={`fixed inset-0 cursor-pointer backdrop-blur-[2px] ${
                             isPastel ? 'bg-rose-950/20' : 'bg-slate-900/45'
@@ -162,11 +178,12 @@ export const BaseModal: React.FC<BaseModalProps> = ({
                     <motion.div
                         key={isMobile ? 'ui-base-modal-sheet' : 'ui-base-modal-dialog'}
                         variants={isMobile ? mobileSheetVariants : desktopDialogVariants}
-                        initial="hidden"
-                        animate="visible"
-                        exit="exit"
                         onClick={(event) => event.stopPropagation()}
-                        className={`relative z-10 w-full ${SIZE_CLASSES[size]} max-h-[90dvh] sm:max-h-[85dvh] flex flex-col bg-white rounded-t-2xl sm:rounded-2xl border shadow-2xl overflow-hidden ${
+                        className={`relative z-10 w-full ${SIZE_CLASSES[size]} ${
+                            fixedHeight
+                                ? 'h-[90dvh] sm:h-[86dvh]'
+                                : 'max-h-[90dvh] sm:max-h-[85dvh]'
+                        } flex flex-col bg-white rounded-t-2xl sm:rounded-2xl border shadow-2xl overflow-hidden ${
                             isPastel
                                 ? 'border-pink-200/80'
                                 : 'border-slate-200/90'
@@ -229,6 +246,19 @@ export const BaseModal: React.FC<BaseModalProps> = ({
                             </div>
                         )}
 
+                        {/* Optional Pinned Sub-Header (e.g. Sticky Tab Bar) */}
+                        {subHeader && (
+                            <div
+                                className={`shrink-0 px-4 sm:px-5 py-2.5 border-b ${
+                                    isPastel
+                                        ? 'bg-rose-50/35 border-pink-100/85'
+                                        : 'bg-slate-50/70 border-slate-200/80'
+                                }`}
+                            >
+                                {subHeader}
+                            </div>
+                        )}
+
                         {/* Scrollable Body */}
                         <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ultra-slim-scroll bg-white ${bodyClassName}`}>
                             {children}
@@ -247,7 +277,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
                             </div>
                         )}
                     </motion.div>
-                </div>
+                </motion.div>
             )}
         </AnimatePresence>,
         document.body

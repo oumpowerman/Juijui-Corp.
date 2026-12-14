@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { format, isSameDay } from 'date-fns';
 import { th } from 'date-fns/locale';
 import { CalendarDays, Plus, CheckCircle2 } from 'lucide-react';
@@ -33,14 +33,19 @@ export const ProjectDayTasksModal: React.FC<ProjectDayTasksModalProps> = ({
     onAddTaskOnDate,
     onTaskContextMenu,
 }) => {
-    if (!date) return null;
+    const lastDateRef = useRef<Date | null>(date);
+    if (date) {
+        lastDateRef.current = date;
+    }
+    const displayDate = date ?? lastDateRef.current;
+    if (!displayDate) return null;
 
-    const buddhistYear = date.getFullYear() + 543;
-    const formattedTitle = `${format(date, 'EEEE d MMMM', { locale: th })} ${buddhistYear}`;
+    const buddhistYear = displayDate.getFullYear() + 543;
+    const formattedTitle = `${format(displayDate, 'EEEE d MMMM', { locale: th })} ${buddhistYear}`;
 
     return (
         <BaseModal
-            isOpen={isOpen}
+            isOpen={isOpen && Boolean(date)}
             onClose={onClose}
             title={formattedTitle}
             subtitle={`${tasks.length} ขั้นตอนงานในวันนี้`}
@@ -54,7 +59,7 @@ export const ProjectDayTasksModal: React.FC<ProjectDayTasksModalProps> = ({
                     type="button"
                     onClick={() => {
                         onClose();
-                        onAddTaskOnDate(date);
+                        onAddTaskOnDate(displayDate);
                     }}
                     className="h-[34px] px-3 rounded-xl bg-gradient-to-r from-rose-200 via-pink-200 to-violet-200 hover:from-rose-300/90 hover:to-violet-300/90 text-rose-950 border border-rose-300/75 text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap"
                 >
@@ -71,7 +76,7 @@ export const ProjectDayTasksModal: React.FC<ProjectDayTasksModalProps> = ({
                         type="button"
                         onClick={() => {
                             onClose();
-                            onAddTaskOnDate(date);
+                            onAddTaskOnDate(displayDate);
                         }}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-200 via-pink-200 to-violet-200 hover:from-rose-300/90 hover:to-violet-300/90 text-rose-950 border border-rose-300/75 text-xs font-bold"
                     >
@@ -113,7 +118,7 @@ export const ProjectDayTasksModal: React.FC<ProjectDayTasksModalProps> = ({
                                 onContextMenu={(e) => {
                                     if (!onTaskContextMenu) return;
                                     e.preventDefault();
-                                    onTaskContextMenu(e, task, date);
+                                    onTaskContextMenu(e, task, displayDate);
                                 }}
                                 className="p-3 rounded-xl border border-pink-100/90 bg-white hover:border-pink-300 hover:bg-rose-50/25 cursor-pointer transition-colors space-y-1.5"
                             >

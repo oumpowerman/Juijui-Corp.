@@ -30,13 +30,17 @@ import PastelDateTrigger from '../../PastelDateTrigger';
 import FilterDropdown, { type FilterOption } from '../../../common/FilterDropdown';
 import { PROJECT_CAL_SPRING } from '../../motion/projectCalendarMotion';
 import WorkspacePipelineBoard from './WorkspacePipelineBoard';
+import WorkspacePhasesEmptyState from './WorkspacePhasesEmptyState';
+import { type WorkspacePhasePack } from '../../../../constants/projectWorkspacePresets';
 
 interface WorkspacePhasesTabProps {
     projectId: string;
+    projectCategory?: string;
     phases: ProjectPhase[];
     projectTasks: Task[];
     isLoading: boolean;
     error: string | null;
+    isMissingEnterpriseTables?: boolean;
     onRetry: () => void;
     onAddPhase: (projectId: string, name: string, targetDate?: Date | null) => Promise<ProjectPhase | null>;
     onUpdatePhaseStatus: (phaseId: string, status: ProjectPhaseStatus) => Promise<void>;
@@ -64,10 +68,12 @@ const resolveWorkstream = (task: Task): ProjectWorkstream =>
 
 export const WorkspacePhasesTab: React.FC<WorkspacePhasesTabProps> = ({
     projectId,
+    projectCategory,
     phases,
     projectTasks,
     isLoading,
     error,
+    isMissingEnterpriseTables = false,
     onRetry,
     onAddPhase,
     onUpdatePhaseStatus,
@@ -80,8 +86,22 @@ export const WorkspacePhasesTab: React.FC<WorkspacePhasesTabProps> = ({
     const [phaseName, setPhaseName] = useState('');
     const [phaseTargetDate, setPhaseTargetDate] = useState('');
     const [isCreating, setIsCreating] = useState(false);
+    const [applyingPackKey, setApplyingPackKey] = useState<string | null>(null);
     const [viewMode, setViewMode] = useState<'LIST' | 'PIPELINE'>('LIST');
     const [selectedWorkstream, setSelectedWorkstream] = useState<ProjectWorkstream | 'ALL'>('ALL');
+
+    const handleApplyPhasePack = async (pack: WorkspacePhasePack) => {
+        if (applyingPackKey) return;
+        setApplyingPackKey(pack.key);
+        try {
+            for (const name of pack.phases) {
+                const created = await onAddPhase(projectId, name, null);
+                if (!created) break;
+            }
+        } finally {
+            setApplyingPackKey(null);
+        }
+    };
 
     const workstreamCounts = useMemo(() => {
         const counts = new Map<ProjectWorkstream, number>();
@@ -246,7 +266,7 @@ export const WorkspacePhasesTab: React.FC<WorkspacePhasesTabProps> = ({
     };
 
     return (
-        <div className="space-y-3.5">
+        <div className="flex-1 flex flex-col space-y-3.5 min-h-full">
             {/* View Mode Toggle + Workstream Filter Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1 overflow-x-auto ultra-slim-scroll max-w-full">
@@ -374,21 +394,13 @@ export const WorkspacePhasesTab: React.FC<WorkspacePhasesTabProps> = ({
                     </button>
                 </div>
             ) : phases.length === 0 && tasksByPhase.ungrouped.length === 0 ? (
-                <div className="py-10 text-center rounded-2xl border border-dashed border-pink-200 bg-rose-50/20 space-y-2.5">
-                    <Layers className="w-8 h-8 mx-auto text-pink-300" />
-                    <div>
-                        <p className="text-sm font-bold text-slate-700">ยังไม่มีเฟสงานหรือขั้นตอนในโปรเจกต์นี้</p>
-                        <p className="text-xs text-slate-400">เพิ่มเฟสงานด้านบน หรือสร้างงานชิ้นแรกเพื่อเริ่มต้นไทม์ไลน์</p>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => onQuickCreateTaskInPhase(null)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-pink-500 hover:bg-pink-600 text-white text-xs font-semibold transition-colors"
-                    >
-                        <Plus className="w-3.5 h-3.5" />
-                        เพิ่มงานแรกในโปรเจกต์
-                    </button>
-                </div>
+                <WorkspacePhasesEmptyState
+                    projectCategory={projectCategory}
+                    applyingPackKey={applyingPackKey}
+                    isMissingEnterpriseTables={isMissingEnterpriseTables}
+                    onApplyPack={handleApplyPhasePack}
+                    onQuickCreateTask={() => onQuickCreateTaskInPhase(null)}
+                />
             ) : viewMode === 'PIPELINE' ? (
                 <WorkspacePipelineBoard
                     phases={phases}

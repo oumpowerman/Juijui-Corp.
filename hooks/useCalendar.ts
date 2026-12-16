@@ -665,6 +665,9 @@ export const useCalendar = ({ tasks, userId, onMoveTask, onDuplicateTask }: UseC
                 startDate: newStartDate,
                 endDate: newEndDate,
                 isUnscheduled: false, // IMPORTANT: Always schedule it upon drop
+                ...(taskToMove.type !== 'PLAN'
+                    ? { _patchFields: ['startDate', 'endDate', 'isUnscheduled'] }
+                    : {}),
             };
             onMoveTask(updatedTask);
         }

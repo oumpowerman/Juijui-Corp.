@@ -22,6 +22,10 @@ import DelayModal from '../../DelayModal';
 import TeamTaskContextMenu, { TeamTaskContextMenuState } from '../../team/modals/TeamTaskContextMenu';
 import TeamTaskDuplicateModal, { TeamTaskDuplicateRequest } from '../../team/modals/TeamTaskDuplicateModal';
 
+export type UnifiedSaveTaskHandler = (
+    task: Task & { _silentToast?: boolean }
+) => Promise<boolean | void> | void;
+
 export interface ProjectCalendarModalsProps {
     isDirectoryOpen: boolean;
     onCloseDirectory: () => void;
@@ -105,7 +109,8 @@ export interface ProjectCalendarModalsProps {
     onOpenQuickAdd: (date?: Date, projectIdOverride?: string | null, phaseIdOverride?: string | null) => void;
     onSelectTaskForQuickModal: (task: Task) => void;
     onQuickTaskProjectChange: (projectId: string) => void;
-    onUnifiedSaveTask: (task: Task) => Promise<void> | void;
+    onUnifiedSaveTask: UnifiedSaveTaskHandler;
+    onQuickModalSaveTask?: UnifiedSaveTaskHandler;
     onUnifiedDeleteTask: (task: Task) => Promise<void>;
     onOpenFullTaskModal?: (task: Task) => void;
     dayModalState: { isOpen: boolean; date: Date | null; tasks: Task[] };
@@ -187,6 +192,7 @@ export const ProjectCalendarModals: React.FC<ProjectCalendarModalsProps> = ({
     onSelectTaskForQuickModal,
     onQuickTaskProjectChange,
     onUnifiedSaveTask,
+    onQuickModalSaveTask,
     onUnifiedDeleteTask,
     onOpenFullTaskModal,
     dayModalState,
@@ -290,7 +296,7 @@ export const ProjectCalendarModals: React.FC<ProjectCalendarModalsProps> = ({
             users={users}
             currentUser={currentUser}
             masterOptions={masterOptions}
-            onSave={onUnifiedSaveTask}
+            onSave={onQuickModalSaveTask ?? onUnifiedSaveTask}
             onOpenFullTaskModal={onOpenFullTaskModal}
             onRequestCreateProject={onOpenCreateProject}
             onSelectedProjectChange={onQuickTaskProjectChange}
@@ -346,7 +352,9 @@ export const ProjectCalendarModals: React.FC<ProjectCalendarModalsProps> = ({
             channels={channels}
             masterOptions={masterOptions}
             onClose={onCloseDuplicateModal}
-            onConfirm={onUnifiedSaveTask}
+            onConfirm={async (duplicatedTask) => {
+                await onUnifiedSaveTask(duplicatedTask);
+            }}
         />
     </>
 );

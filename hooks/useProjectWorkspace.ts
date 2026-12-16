@@ -318,7 +318,13 @@ export const useProjectWorkspace = ({
                 .single();
 
             if (error) {
-                if (!isMissingTableErr(error)) {
+                if (isMissingTableErr(error)) {
+                    setIsMissingEnterpriseTables(true);
+                    showToast(
+                        'ยังไม่ได้รัน SQL Migration สร้างตาราง project_phases (20261213020000) จึงยังไม่สามารถบันทึกเฟสงานได้',
+                        'error'
+                    );
+                } else {
                     showToast(error.message || 'เพิ่มเฟสงานไม่สำเร็จ', 'error');
                 }
                 return null;
@@ -415,7 +421,15 @@ export const useProjectWorkspace = ({
                 .single();
 
             if (error) {
-                showToast(error.message || 'อัปเดตสมาชิกโปรเจกต์ไม่สำเร็จ', 'error');
+                if (isMissingTableErr(error)) {
+                    setIsMissingEnterpriseTables(true);
+                    showToast(
+                        'ยังไม่ได้รัน SQL Migration สร้างตาราง project_members (20261213020000) จึงยังไม่สามารถบันทึกทีมโปรเจกต์ได้',
+                        'error'
+                    );
+                } else {
+                    showToast(error.message || 'อัปเดตสมาชิกโปรเจกต์ไม่สำเร็จ', 'error');
+                }
                 return;
             }
             const row = data as MemberRow;
@@ -506,7 +520,15 @@ export const useProjectWorkspace = ({
                 .single();
 
             if (error) {
-                showToast(error.message || 'บันทึกรายจ่ายโปรเจกต์ไม่สำเร็จ', 'error');
+                if (isMissingTableErr(error)) {
+                    setIsMissingEnterpriseTables(true);
+                    showToast(
+                        'ยังไม่ได้รัน SQL Migration สร้างตาราง project_expenses (20261213020000) จึงยังไม่สามารถบันทึกรายจ่ายได้',
+                        'error'
+                    );
+                } else {
+                    showToast(error.message || 'บันทึกรายจ่ายโปรเจกต์ไม่สำเร็จ', 'error');
+                }
                 return null;
             }
             const row = data as ExpenseRow;
@@ -555,7 +577,9 @@ export const useProjectWorkspace = ({
             project: Project,
             template: ProjectTemplate,
             anchorStartDate: Date,
-            onSaveTask: (task: Task) => Promise<void> | void
+            onSaveTask: (
+                task: Task & { _isNewImport?: boolean; _silentToast?: boolean }
+            ) => Promise<boolean | void> | void
         ) => {
             let previousTaskId: string | null = null;
             let createdTasks = 0;
@@ -602,9 +626,11 @@ export const useProjectWorkspace = ({
                         _isNewImport: true,
                         _silentToast: true,
                     };
-                    await onSaveTask(taskPayload);
-                    previousTaskId = newTaskId;
-                    createdTasks++;
+                    const saved = await onSaveTask(taskPayload);
+                    if (saved !== false) {
+                        previousTaskId = newTaskId;
+                        createdTasks++;
+                    }
                 }
             }
 

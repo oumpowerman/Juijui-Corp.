@@ -336,7 +336,8 @@ const StockSidePanel: React.FC<StockSidePanelProps> = ({
             if (task && onMoveTask) {
                 onMoveTask({
                     ...task,
-                    isUnscheduled: true
+                    isUnscheduled: true,
+                    _patchFields: ['isUnscheduled'],
                 });
             }
         }

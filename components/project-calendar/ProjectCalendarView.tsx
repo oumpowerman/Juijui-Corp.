@@ -18,7 +18,7 @@ import ProjectCalendarHeader from './ProjectCalendarHeader';
 import ProjectSecondaryHeader from './ProjectSecondaryHeader';
 import ProjectCalendarGrid from './ProjectCalendarGrid';
 import ProjectLanesView from './ProjectLanesView';
-import ProjectCalendarModals from './modals/ProjectCalendarModals';
+import ProjectCalendarModals, { type UnifiedSaveTaskHandler } from './modals/ProjectCalendarModals';
 import { TeamTaskContextMenuState } from '../team/modals/TeamTaskContextMenu';
 import { TeamTaskDuplicateRequest } from '../team/modals/TeamTaskDuplicateModal';
 
@@ -29,7 +29,7 @@ export interface ProjectCalendarViewProps {
     currentUser: User;
     masterOptions: MasterOption[];
     onSelectTask: (task: Task) => void;
-    onSaveTask: (task: Task) => Promise<void> | void;
+    onSaveTask: (task: Task) => Promise<boolean | void> | boolean | void;
     onDeleteTask: (taskId: string, taskType?: TaskType) => Promise<boolean | void> | boolean | void;
     onDelayTask: (taskId: string, targetDate: Date, reason: string) => void;
     onRangeChange?: (date: Date) => void;
@@ -157,7 +157,7 @@ export const ProjectCalendarView: React.FC<ProjectCalendarViewProps> = ({
     }, [demoTasks, isDemoMode, tasks]);
 
     const handleUnifiedSaveTask = useCallback(
-        async (taskPayload: Task & { _silentToast?: boolean }) => {
+        async (taskPayload: Parameters<UnifiedSaveTaskHandler>[0]): Promise<boolean> => {
             if (isDemoMode) {
                 const silent = Boolean(taskPayload._silentToast);
                 const cleanPayload: Task = { ...taskPayload };
@@ -182,9 +182,10 @@ export const ProjectCalendarView: React.FC<ProjectCalendarViewProps> = ({
                 if (!silent) {
                     showToast('บันทึกขั้นตอนงานแล้ว (โหมดทดลอง)', 'success');
                 }
-                return;
+                return true;
             }
-            await onSaveTask(taskPayload);
+            const res = await onSaveTask(taskPayload);
+            return res !== false;
         },
         [isDemoMode, onSaveTask, showToast]
     );
@@ -212,6 +213,67 @@ export const ProjectCalendarView: React.FC<ProjectCalendarViewProps> = ({
               },
         onRangeChange: isDemoMode ? undefined : onRangeChange,
     });
+
+    const handleQuickModalSaveTask = useCallback(
+        async (taskPayload: Task): Promise<boolean> => {
+            const saved = await handleUnifiedSaveTask(taskPayload);
+            if (!saved) return false;
+
+            if (taskPayload.projectId) {
+                if (
+                    calendar.selectedProjectIds.length > 0 &&
+                    !calendar.selectedProjectIds.includes(taskPayload.projectId)
+                ) {
+                    calendar.setSelectedProjectIds((prev) =>
+                        prev.includes(taskPayload.projectId as string)
+                            ? prev
+                            : [...prev, taskPayload.projectId as string]
+                    );
+                }
+
+                if (calendar.selectedWorkstreams.length > 0) {
+                    const ws =
+                        taskPayload.workstream ||
+                        (taskPayload.type === 'CONTENT' ? 'CONTENT_ADS' : 'GENERAL');
+                    if (!calendar.selectedWorkstreams.includes(ws)) {
+                        calendar.setSelectedWorkstreams((prev) =>
+                            prev.includes(ws) ? prev : [...prev, ws]
+                        );
+                    }
+                }
+
+                if (
+                    calendar.selectedTaskStatuses.length > 0 &&
+                    !calendar.selectedTaskStatuses.includes(String(taskPayload.status))
+                ) {
+                    calendar.setSelectedTaskStatuses((prev) =>
+                        prev.includes(String(taskPayload.status))
+                            ? prev
+                            : [...prev, String(taskPayload.status)]
+                    );
+                } else if (isTaskCompleted(String(taskPayload.status)) && !calendar.showCompleted) {
+                    calendar.setShowCompleted(true);
+                }
+
+                if (calendar.urgentOnly && taskPayload.priority !== 'URGENT') {
+                    calendar.setUrgentOnly(false);
+                }
+
+                if (!taskPayload.isUnscheduled) {
+                    const tStart = startOfDay(new Date(taskPayload.startDate || taskPayload.endDate));
+                    const tEnd = endOfDay(new Date(taskPayload.endDate || taskPayload.startDate));
+                    const rStart = startOfDay(calendar.rangeStart);
+                    const rEnd = endOfDay(calendar.rangeEnd);
+                    if (tEnd < rStart || tStart > rEnd) {
+                        calendar.jumpToDate(tStart);
+                    }
+                }
+            }
+
+            return true;
+        },
+        [calendar, handleUnifiedSaveTask]
+    );
 
     const { highlights } = useCalendarHighlights(calendar.currentDate);
 
@@ -443,20 +505,30 @@ export const ProjectCalendarView: React.FC<ProjectCalendarViewProps> = ({
                 return updateProject(existingId, input);
             }
             const created = await createProject(input);
-            if (created && templateId) {
-                const tpl = workspace.templates.find((t) => t.id === templateId);
-                if (tpl) {
-                    await workspace.applyTemplateToProject(
-                        created,
-                        tpl,
-                        input.startDate || new Date(),
-                        handleUnifiedSaveTask
+            if (created) {
+                if (
+                    calendar.selectedProjectIds.length > 0 &&
+                    !calendar.selectedProjectIds.includes(created.id)
+                ) {
+                    calendar.setSelectedProjectIds((prev) =>
+                        prev.includes(created.id) ? prev : [...prev, created.id]
                     );
+                }
+                if (templateId) {
+                    const tpl = workspace.templates.find((t) => t.id === templateId);
+                    if (tpl) {
+                        await workspace.applyTemplateToProject(
+                            created,
+                            tpl,
+                            input.startDate || new Date(),
+                            handleUnifiedSaveTask
+                        );
+                    }
                 }
             }
             return created;
         },
-        [createProject, handleUnifiedSaveTask, updateProject, workspace]
+        [calendar, createProject, handleUnifiedSaveTask, updateProject, workspace]
     );
 
     const handleConfirmDelay = useCallback(
@@ -472,6 +544,7 @@ export const ProjectCalendarView: React.FC<ProjectCalendarViewProps> = ({
                 startDate: newStartDate,
                 endDate: newEndDate,
                 isUnscheduled: false,
+                _patchFields: ['startDate', 'endDate', 'isUnscheduled'],
                 _silentToast: !isDemoMode,
             };
             await handleUnifiedSaveTask(spanPayload);
@@ -775,6 +848,7 @@ export const ProjectCalendarView: React.FC<ProjectCalendarViewProps> = ({
                 onSelectTaskForQuickModal={handleTaskClick}
                 onQuickTaskProjectChange={setQuickTaskProjectId}
                 onUnifiedSaveTask={handleUnifiedSaveTask}
+                onQuickModalSaveTask={handleQuickModalSaveTask}
                 onUnifiedDeleteTask={handleUnifiedDeleteTask}
                 onOpenFullTaskModal={isDemoMode ? undefined : onSelectTask}
                 dayModalState={dayModalState}

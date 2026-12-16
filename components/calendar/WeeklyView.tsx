@@ -155,7 +155,8 @@ const WeeklyView: React.FC<WeeklyViewProps> = ({
             const targetDate = parseISO(targetDateStr);
             const newDate = setMinutes(setHours(targetDate, hourValue), minuteValue);
 
-            // Update task with new date and potentially new times
+            // Update task with new date and potentially new times (scoped patch only)
+            const patchFields: Task['_patchFields'] = ['startDate', 'endDate', 'shootDate'];
             const updatedTask: Task = {
                 ...task,
                 startDate: newDate,
@@ -170,13 +171,16 @@ const WeeklyView: React.FC<WeeklyViewProps> = ({
                 updatedTask.scheduledTime = `${hhStr}:00`;
                 updatedTask.shootTimeStart = `${hhStr}:00`;
                 updatedTask.shootTimeEnd = `${nextHhStr}:00`;
+                patchFields.push('scheduledTime', 'shootTimeStart', 'shootTimeEnd');
             } else if (isClearTimeDrop) {
                 // Clear any scheduled times on this task
                 updatedTask.scheduledTime = '';
                 updatedTask.shootTimeStart = '';
                 updatedTask.shootTimeEnd = '';
+                patchFields.push('scheduledTime', 'shootTimeStart', 'shootTimeEnd');
             }
 
+            updatedTask._patchFields = patchFields;
             onMoveTask(updatedTask);
         }
     };

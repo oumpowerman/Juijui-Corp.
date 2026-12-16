@@ -72,7 +72,7 @@ interface ProjectWorkspaceModalProps {
     onDeleteExpense: (expenseId: string) => Promise<void>;
     onQuickCreateTaskInPhase: (projectId: string, phaseId: string | null) => void;
     onSelectTask: (task: Task) => void;
-    onSaveTask: (task: Task) => Promise<void> | void;
+    onSaveTask: (task: Task) => Promise<boolean | void> | void;
 }
 
 const TABS: readonly { key: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -166,6 +166,7 @@ export const ProjectWorkspaceModal: React.FC<ProjectWorkspaceModalProps> = ({
             ...task,
             startDate,
             endDate,
+            _patchFields: ['startDate', 'endDate'],
         });
     };
 
@@ -174,6 +175,7 @@ export const ProjectWorkspaceModal: React.FC<ProjectWorkspaceModalProps> = ({
         await onSaveTask({
             ...task,
             status: nextStatus,
+            _patchFields: ['status'],
         });
     };
 

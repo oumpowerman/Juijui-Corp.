@@ -109,7 +109,7 @@ const readPrefs = (orgId: string, userId?: string): PersistedProjectCalendarPref
 export interface UseProjectCalendarProps {
     currentUserId?: string;
     tasks: Task[];
-    onMoveTask: (task: Task) => void;
+    onMoveTask: (task: Task) => Promise<boolean | void> | boolean | void;
     onRequestDelay?: (task: Task, newStartDate: Date, newEndDate: Date) => void;
     onRangeChange?: (date: Date) => void;
 }
@@ -388,6 +388,7 @@ export const useProjectCalendar = ({
                 startDate: newStartDate,
                 endDate: newEndDate,
                 isUnscheduled: false,
+                _patchFields: ['startDate', 'endDate', 'isUnscheduled'],
             });
         },
         [onMoveTask, onRequestDelay, tasks]

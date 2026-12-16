@@ -281,6 +281,28 @@ export interface SponsorshipDetail {
     updatedAt?: Date;
 }
 
+export type TaskPatchField =
+    | 'title'
+    | 'description'
+    | 'status'
+    | 'priority'
+    | 'tags'
+    | 'startDate'
+    | 'endDate'
+    | 'isUnscheduled'
+    | 'scheduledTime'
+    | 'assigneeIds'
+    | 'shootDate'
+    | 'shootTimeStart'
+    | 'shootTimeEnd'
+    | 'projectId'
+    | 'phaseId'
+    | 'workstream'
+    | 'dependsOnTaskId'
+    | 'isMilestone'
+    | 'checklistItems'
+    | 'showOnBoard';
+
 export interface Task {
     id: string;
     type: TaskType;
@@ -370,6 +392,7 @@ export interface Task {
     analyticsStatus?: 'NONE' | 'PARTIAL' | 'COMPLETE' | string;
     subChecklistProgress?: Record<string, boolean>;
     _isPartial?: boolean;
+    _patchFields?: TaskPatchField[];
 
     // Routine & Personal Plan Fields
     isRoutine?: boolean;

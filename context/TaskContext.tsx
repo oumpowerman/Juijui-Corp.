@@ -4,17 +4,18 @@ import { Task, ReviewSession, TaskType } from '../types';
 import { addMonths, endOfMonth, format } from 'date-fns';
 import { getActiveOrgIdSync, getOrgChannelName } from '../lib/tenantStorage';
 import {
-    CONTENT_SUMMARY_FIELDS,
-    CONTENT_SUMMARY_FIELDS_LEGACY,
-    TASK_SUMMARY_FIELDS,
-    TASK_SUMMARY_FIELDS_LEGACY,
-    CONTENT_FULL_SELECT_FIELDS,
-    CONTENT_FULL_SELECT_FIELDS_LEGACY,
-    TASK_FULL_SELECT_FIELDS,
-    TASK_FULL_SELECT_FIELDS_LEGACY,
+    OPTIONAL_CONTENT_PROJECT_COLUMNS,
+    OPTIONAL_TASK_PROJECT_COLUMNS,
+    buildContentSelectFields,
+    buildTaskSelectFields,
+    detectMissingColumnsFromError,
     mapContentRowToTask,
-    mapTaskRowToTask
+    mapTaskRowToTask,
+    mergeTaskStatePreservingDetails
 } from '../lib/taskSchema';
+
+const CONTENTS_PAGE_SIZE = 1000;
+const MAX_CONTENTS_PAGES = 15;
 
 // Helper to replace startOfMonth
 const getStartOfMonth = (date: Date) => {
@@ -58,7 +59,7 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     if (seen.has(item.id)) {
                         const existingIdx = unique.findIndex(u => u.id === item.id);
                         if (existingIdx >= 0) {
-                            unique[existingIdx] = { ...unique[existingIdx], ...item };
+                            unique[existingIdx] = mergeTaskStatePreservingDetails(unique[existingIdx], item);
                         }
                         continue;
                     }
@@ -73,44 +74,61 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const [isFetching, setIsFetching] = useState(false);
     const [hasFetchedInitial, setHasFetchedInitial] = useState(false);
     const isFetchingRef = useRef(false);
+    const pendingRefetchRef = useRef(false);
     const isInitialLoadRef = useRef(true);
     const [isAllLoaded, setIsAllLoaded] = useState(false);
 
     // In-memory cache & in-flight deduplication for fetchCompletedTasks to prevent repeated DONE scans
     const completedFetchCacheRef = useRef<Map<string, number>>(new Map());
     const completedInFlightRef = useRef<Set<string>>(new Set());
-    const hasTaskProjectIdColumnRef = useRef<boolean>(true);
-    const hasContentProjectIdColumnRef = useRef<boolean>(true);
+    const missingTaskColsRef = useRef<Set<string>>(new Set());
+    const missingContentColsRef = useRef<Set<string>>(new Set());
 
-    const isMissingProjectIdError = (err: { code?: string; message?: string } | null | undefined): boolean => {
-        if (!err) return false;
-        return (
-            err.code === '42703' ||
-            err.code === 'PGRST204' ||
-            Boolean(
-                err.message &&
-                    (err.message.includes('project_id') ||
-                        err.message.includes('phase_id') ||
-                        err.message.includes('depends_on_task_id') ||
-                        err.message.includes('is_milestone') ||
-                        err.message.includes('workstream') ||
-                        err.message.includes('checklist_items'))
-            )
-        );
-    };
+    const recordMissingProjectColumn = useCallback(
+        (
+            type: 'TASK' | 'CONTENT',
+            err: { code?: string; message?: string } | null | undefined
+        ): boolean => {
+            if (!err) return false;
+            const candidates =
+                type === 'TASK' ? OPTIONAL_TASK_PROJECT_COLUMNS : OPTIONAL_CONTENT_PROJECT_COLUMNS;
+            const excludedSet =
+                type === 'TASK' ? missingTaskColsRef.current : missingContentColsRef.current;
+
+            const activeSet = new Set(candidates.filter((col) => !excludedSet.has(col)));
+            if (activeSet.size === 0) return false;
+
+            const matched = detectMissingColumnsFromError(err, candidates, activeSet);
+            if (matched.length > 0) {
+                matched.forEach((col) => excludedSet.add(col));
+                return true;
+            }
+
+            const msg = (err.message || '').toLowerCase();
+            const isColErr =
+                err.code === '42703' ||
+                err.code === 'PGRST204' ||
+                msg.includes('does not exist') ||
+                msg.includes('schema cache');
+            if (isColErr) {
+                // Only drop one column at a time (newest-to-oldest; project_id is last)
+                const nextToDrop = candidates.find((col) => !excludedSet.has(col));
+                if (nextToDrop) {
+                    excludedSet.add(nextToDrop);
+                    return true;
+                }
+            }
+            return false;
+        },
+        []
+    );
 
     const getTaskSelectFields = useCallback((full: boolean): string => {
-        if (hasTaskProjectIdColumnRef.current) {
-            return full ? TASK_FULL_SELECT_FIELDS : TASK_SUMMARY_FIELDS;
-        }
-        return full ? TASK_FULL_SELECT_FIELDS_LEGACY : TASK_SUMMARY_FIELDS_LEGACY;
+        return buildTaskSelectFields(full, missingTaskColsRef.current);
     }, []);
 
     const getContentSelectFields = useCallback((full: boolean): string => {
-        if (hasContentProjectIdColumnRef.current) {
-            return full ? CONTENT_FULL_SELECT_FIELDS : CONTENT_SUMMARY_FIELDS;
-        }
-        return full ? CONTENT_FULL_SELECT_FIELDS_LEGACY : CONTENT_SUMMARY_FIELDS_LEGACY;
+        return buildContentSelectFields(full, missingContentColsRef.current);
     }, []);
 
     // 🚀 FIX ISSUE 4: Local Caching scoped by activeOrgId to mitigate range expansion delays
@@ -170,8 +188,12 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, []);
 
     const fetchTasks = useCallback(async (forceFull = false) => {
-        if (isFetchingRef.current) return;
+        if (isFetchingRef.current) {
+            pendingRefetchRef.current = true;
+            return;
+        }
         isFetchingRef.current = true;
+        pendingRefetchRef.current = false;
 
         // Prevent spinner flickering on background refresh
         // Only show spinner if we have no tasks yet (initial load)
@@ -188,11 +210,23 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const currentOrgId = getActiveOrgIdSync();
 
         try {
-            const buildContentsQuery = (selectFields: string) =>
-                supabase
+            const buildContentsPageQuery = (selectFields: string, offset: number) => {
+                let q = supabase
                     .from('contents')
                     .select(selectFields)
                     .eq('org_id', currentOrgId);
+
+                if (!isAllLoaded) {
+                    q = q.or(
+                        `and(end_date.gte.${startStr},start_date.lte.${endStr}),and(end_date.is.null,start_date.gte.${startStr},start_date.lte.${endStr}),and(start_date.is.null,end_date.gte.${startStr},end_date.lte.${endStr}),and(is_unscheduled.eq.true,created_at.gte.${stockLimitStr})`
+                    );
+                }
+
+                return q
+                    .order('end_date', { ascending: false, nullsFirst: false })
+                    .order('id', { ascending: true })
+                    .range(offset, offset + CONTENTS_PAGE_SIZE - 1);
+            };
             
             const buildTasksQuery = (selectFields: string) => {
                 let q = supabase
@@ -221,35 +255,64 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const contentSelect = getContentSelectFields(forceFull);
             const taskSelect = getTaskSelectFields(forceFull);
 
-            // 🚀 STAGE 3: Concurrent Fetching (Promise.all with 3 queries instead of 20+)
+            // 🚀 STAGE 3: Concurrent Fetching (Page 0 of contents + tasks + recent DONE)
             let [contentsResult, tasksResult, doneResult] = await Promise.all([
-                buildContentsQuery(contentSelect),
+                buildContentsPageQuery(contentSelect, 0),
                 buildTasksQuery(taskSelect),
                 buildRecentDoneQuery(taskSelect)
             ]);
 
-            if (hasContentProjectIdColumnRef.current && isMissingProjectIdError(contentsResult.error)) {
-                hasContentProjectIdColumnRef.current = false;
-                contentsResult = await buildContentsQuery(getContentSelectFields(forceFull));
+            let attemptsContent = 0;
+            while (
+                attemptsContent < OPTIONAL_CONTENT_PROJECT_COLUMNS.length &&
+                recordMissingProjectColumn('CONTENT', contentsResult.error)
+            ) {
+                attemptsContent += 1;
+                contentsResult = await buildContentsPageQuery(getContentSelectFields(forceFull), 0);
             }
 
-            if (
-                hasTaskProjectIdColumnRef.current &&
-                (isMissingProjectIdError(tasksResult.error) || isMissingProjectIdError(doneResult.error))
+            // Paginate remaining contents in active window if page 0 hits Supabase 1,000-row cap
+            const allContentRows: Record<string, unknown>[] = Array.isArray(contentsResult.data)
+                ? [...(contentsResult.data as unknown as Record<string, unknown>[])]
+                : [];
+
+            if (!contentsResult.error && allContentRows.length === CONTENTS_PAGE_SIZE) {
+                const resolvedContentSelect = getContentSelectFields(forceFull);
+                for (let page = 1; page < MAX_CONTENTS_PAGES; page += 1) {
+                    const offset = page * CONTENTS_PAGE_SIZE;
+                    const nextPageRes = await buildContentsPageQuery(resolvedContentSelect, offset);
+                    if (nextPageRes.error) {
+                        console.warn(`Contents pagination page ${page} warning:`, nextPageRes.error.message);
+                        break;
+                    }
+                    const batch = Array.isArray(nextPageRes.data)
+                        ? (nextPageRes.data as unknown as Record<string, unknown>[])
+                        : [];
+                    if (batch.length === 0) break;
+                    allContentRows.push(...batch);
+                    if (batch.length < CONTENTS_PAGE_SIZE) break;
+                }
+            }
+
+            let attemptsTask = 0;
+            while (
+                attemptsTask < OPTIONAL_TASK_PROJECT_COLUMNS.length &&
+                (recordMissingProjectColumn('TASK', tasksResult.error) ||
+                    recordMissingProjectColumn('TASK', doneResult.error))
             ) {
-                hasTaskProjectIdColumnRef.current = false;
-                const legacySelect = getTaskSelectFields(forceFull);
+                attemptsTask += 1;
+                const nextSelect = getTaskSelectFields(forceFull);
                 [tasksResult, doneResult] = await Promise.all([
-                    buildTasksQuery(legacySelect),
-                    buildRecentDoneQuery(legacySelect)
+                    buildTasksQuery(nextSelect),
+                    buildRecentDoneQuery(nextSelect)
                 ]);
             }
 
             let newTasks: Task[] = [];
             
             if (contentsResult.error) console.warn("Contents fetch warning:", contentsResult.error.message);
-            else if (contentsResult.data) {
-                newTasks = [...newTasks, ...contentsResult.data.map(d => mapSupabaseToTask(d, 'CONTENT', !forceFull))];
+            else if (allContentRows.length > 0) {
+                newTasks = [...newTasks, ...allContentRows.map(d => mapSupabaseToTask(d, 'CONTENT', !forceFull))];
             }
 
             if (tasksResult.error) console.warn("Tasks fetch warning:", tasksResult.error.message);
@@ -265,7 +328,15 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 newTasks = [...newTasks, ...uniqueDone];
             }
 
-            setTasks(newTasks);
+            // Preserve already-hydrated detail fields on existing tasks when summary rows refresh
+            setTasks(prev => {
+                if (prev.length === 0) return newTasks;
+                const prevById = new Map(prev.map(t => [t.id, t]));
+                return newTasks.map(item => {
+                    const existing = prevById.get(item.id);
+                    return existing ? mergeTaskStatePreservingDetails(existing, item) : item;
+                });
+            });
         } catch (err) {
             console.error('Fetch error:', err);
         } finally {
@@ -273,8 +344,12 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setHasFetchedInitial(true);
             isFetchingRef.current = false;
             isInitialLoadRef.current = false;
+            if (pendingRefetchRef.current) {
+                pendingRefetchRef.current = false;
+                void fetchTasks();
+            }
         }
-    }, [dateRange, isAllLoaded, mapSupabaseToTask, setTasks]);
+    }, [dateRange, isAllLoaded, getContentSelectFields, getTaskSelectFields, mapSupabaseToTask, recordMissingProjectColumn, setTasks]);
 
     // 🚀 Lazy/On-Demand Completed Tasks Loader with In-Memory Cache & Deduplication
     const fetchCompletedTasks = useCallback(async (params?: { userId?: string; limit?: number; startDate?: Date; endDate?: Date }) => {
@@ -320,8 +395,12 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             };
 
             let { data, error } = await buildCompletedQuery(getTaskSelectFields(false));
-            if (hasTaskProjectIdColumnRef.current && isMissingProjectIdError(error)) {
-                hasTaskProjectIdColumnRef.current = false;
+            let attemptsCompleted = 0;
+            while (
+                attemptsCompleted < OPTIONAL_TASK_PROJECT_COLUMNS.length &&
+                recordMissingProjectColumn('TASK', error)
+            ) {
+                attemptsCompleted += 1;
                 const retry = await buildCompletedQuery(getTaskSelectFields(false));
                 data = retry.data;
                 error = retry.error;
@@ -389,14 +468,23 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const fullFields = targetType === 'TASK' ? getTaskSelectFields(true) : getContentSelectFields(true);
             try {
                 let { data, error } = await supabase.from(table).select(fullFields).eq('id', id).maybeSingle();
-                if (targetType === 'TASK' && hasTaskProjectIdColumnRef.current && isMissingProjectIdError(error)) {
-                    hasTaskProjectIdColumnRef.current = false;
-                    const legacyRetry = await supabase.from(table).select(getTaskSelectFields(true)).eq('id', id).maybeSingle();
-                    data = legacyRetry.data;
-                    error = legacyRetry.error;
-                } else if (targetType === 'CONTENT' && hasContentProjectIdColumnRef.current && isMissingProjectIdError(error)) {
-                    hasContentProjectIdColumnRef.current = false;
-                    const legacyRetry = await supabase.from(table).select(getContentSelectFields(true)).eq('id', id).maybeSingle();
+                const colType = targetType === 'TASK' ? 'TASK' : 'CONTENT';
+                const maxTries =
+                    targetType === 'TASK'
+                        ? OPTIONAL_TASK_PROJECT_COLUMNS.length
+                        : OPTIONAL_CONTENT_PROJECT_COLUMNS.length;
+                let attemptsById = 0;
+                while (attemptsById < maxTries && recordMissingProjectColumn(colType, error)) {
+                    attemptsById += 1;
+                    const nextFields =
+                        targetType === 'TASK'
+                            ? getTaskSelectFields(true)
+                            : getContentSelectFields(true);
+                    const legacyRetry = await supabase
+                        .from(table)
+                        .select(nextFields)
+                        .eq('id', id)
+                        .maybeSingle();
                     data = legacyRetry.data;
                     error = legacyRetry.error;
                 }
@@ -447,16 +535,23 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const checkAndExpandRange = useCallback((targetDate: Date) => {
         if (isAllLoaded) return; 
         const target = new Date(targetDate);
+        if (Number.isNaN(target.getTime())) return;
+
+        // Use 1-month lookahead buffer so edge days in a month grid never appear missing,
+        // and expand by 3 months to avoid refetching on every single month click.
+        const bufferStart = addMonths(getStartOfMonth(target), -1);
+        const bufferEnd = addMonths(endOfMonth(target), 1);
+
         let needsUpdate = false;
         let newStart = dateRange.start;
         let newEnd = dateRange.end;
 
-        if (target < dateRange.start) {
-            newStart = addMonths(getStartOfMonth(target), -1);
+        if (bufferStart < dateRange.start) {
+            newStart = addMonths(getStartOfMonth(target), -3);
             needsUpdate = true;
         }
-        if (target > dateRange.end) {
-            newEnd = addMonths(endOfMonth(target), 1);
+        if (bufferEnd > dateRange.end) {
+            newEnd = addMonths(endOfMonth(target), 3);
             needsUpdate = true;
         }
 
@@ -531,22 +626,22 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                         query = query.eq('org_id', currentOrgId);
                     }
                     let { data, error } = await query;
-                    if (type === 'TASK' && hasTaskProjectIdColumnRef.current && isMissingProjectIdError(error)) {
-                        hasTaskProjectIdColumnRef.current = false;
-                        let legacyQuery = supabase.from(table).select(getTaskSelectFields(true)).in('id', chunkIds);
+                    const maxTriesHydrate =
+                        type === 'TASK'
+                            ? OPTIONAL_TASK_PROJECT_COLUMNS.length
+                            : OPTIONAL_CONTENT_PROJECT_COLUMNS.length;
+                    let attemptsHydrate = 0;
+                    while (attemptsHydrate < maxTriesHydrate && recordMissingProjectColumn(type, error)) {
+                        attemptsHydrate += 1;
+                        const nextSelect =
+                            type === 'TASK' ? getTaskSelectFields(true) : getContentSelectFields(true);
+                        let legacyQuery = supabase.from(table).select(nextSelect).in('id', chunkIds);
                         if (currentOrgId) {
                             legacyQuery = legacyQuery.eq('org_id', currentOrgId);
                         }
                         const retry = await legacyQuery;
                         data = retry.data;
-                    } else if (type === 'CONTENT' && hasContentProjectIdColumnRef.current && isMissingProjectIdError(error)) {
-                        hasContentProjectIdColumnRef.current = false;
-                        let legacyQuery = supabase.from(table).select(getContentSelectFields(true)).in('id', chunkIds);
-                        if (currentOrgId) {
-                            legacyQuery = legacyQuery.eq('org_id', currentOrgId);
-                        }
-                        const retry = await legacyQuery;
-                        data = retry.data;
+                        error = retry.error;
                     }
                     if (Array.isArray(data)) {
                         data.forEach((row: any) => {
@@ -612,22 +707,23 @@ export const TaskProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 setTasks(prev => {
                     const existingTask = prev.find(t => t.id === payload.new.id);
                     if (existingTask) {
-                        const mappedPartial = mapSupabaseToTask(payload.new, type, true);
+                        const mappedIncoming = mapSupabaseToTask(payload.new, type, Boolean(existingTask._isPartial));
                         
                         const mergedTask = {
                             ...existingTask,
-                            ...mappedPartial,
+                            ...mappedIncoming,
                             reviews: existingTask.reviews && existingTask.reviews.length > 0 && (!payload.new.task_reviews) 
                                 ? existingTask.reviews 
-                                : mappedPartial.reviews,
+                                : mappedIncoming.reviews,
                             sponsorship: existingTask.sponsorship && (!payload.new.sponsorship_details)
                                 ? existingTask.sponsorship
-                                : mappedPartial.sponsorship,
-                            parentContentTitle: existingTask.parentContentTitle || mappedPartial.parentContentTitle,
-                            hasAnalytics: existingTask.hasAnalytics || mappedPartial.hasAnalytics,
+                                : mappedIncoming.sponsorship,
+                            parentContentTitle: existingTask.parentContentTitle || mappedIncoming.parentContentTitle,
+                            hasAnalytics: existingTask.hasAnalytics || mappedIncoming.hasAnalytics,
                             analyticsStatus: existingTask.analyticsStatus !== 'NONE' 
                                 ? existingTask.analyticsStatus 
-                                : mappedPartial.analyticsStatus,
+                                : mappedIncoming.analyticsStatus,
+                            _isPartial: existingTask._isPartial ?? false,
                         };
 
                         const isScheduledInRange = mergedTask.startDate && mergedTask.endDate && 

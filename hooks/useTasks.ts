@@ -16,6 +16,15 @@ import { useUserSession } from '../context/UserSessionContext';
 import { useGlobalDialog } from '../context/GlobalDialogContext';
 import { canDeleteTask } from '../utils/taskPermissions';
 import { dispatchTaskDeletedAdminAlert } from '../utils/taskDeletionNotifications';
+import { getActiveOrgIdSync } from '../lib/tenantStorage';
+import {
+    OPTIONAL_CONTENT_PROJECT_COLUMNS,
+    OPTIONAL_TASK_PROJECT_COLUMNS,
+    buildScopedUpdatePayload,
+    detectMissingColumnsFromError,
+    mergePartialTaskOntoFull,
+    mergeTaskStatePreservingDetails,
+} from '../lib/taskSchema';
 
 // --- 1. SMART DIFF CONFIGURATION ---
 
@@ -336,10 +345,10 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
     // --- ACTIONS (Write Operations) ---
     // Updated signature to accept Context Data for Diffing
     const handleSaveTask = async (
-        task: Task, 
-        editingTask: Task | null, 
+        task: Task,
+        editingTask: Task | null,
         contextData?: SmartDiffContext
-    ) => {
+    ): Promise<boolean> => {
         const isContent = task.type === 'CONTENT';
         const table = isContent ? 'contents' : 'tasks';
         
@@ -358,8 +367,13 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
             }
         }
 
+        const patchFields =
+            isUpdate && Array.isArray(task._patchFields) && task._patchFields.length > 0
+                ? task._patchFields
+                : null;
+
         // --- 🚀 Resiliency for Partial Tasks & Duplicated Tasks ---
-        let taskToSave = {
+        let taskToSave: Task = {
             ...task,
             id: task.id && task.id.trim() ? task.id.trim() : crypto.randomUUID(),
         };
@@ -388,105 +402,150 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
                     _isPartial: false,
                 } as any;
             }
-        } else if ((task as any)._isPartial) {
+        } else if (isUpdate && !patchFields && task._isPartial) {
             const fullTask = await fetchTaskById(task.id, task.type);
-            if (fullTask) {
-                taskToSave = { ...fullTask, ...task };
+            if (!fullTask) {
+                showToast(
+                    'ไม่สามารถโหลดข้อมูลเต็มของรายการได้ จึงยกเลิกการบันทึกเพื่อป้องกันข้อมูลเดิมหาย กรุณาลองใหม่',
+                    'error'
+                );
+                return false;
             }
+            existingTask = fullTask;
+            taskToSave = mergePartialTaskOntoFull(fullTask, task);
         }
 
-        const basePayload = {
-            title: taskToSave.title,
-            description: taskToSave.description,
-            status: taskToSave.status,
-            tags: taskToSave.tags,
-            start_date: taskToSave.startDate.toISOString(),
-            end_date: taskToSave.endDate.toISOString(),
-            assignee_ids: (taskToSave.assigneeIds || []).filter(Boolean),
-            scheduled_time: taskToSave.scheduledTime,
-            assets: taskToSave.assets || [], 
-            ...(isContent ? {} : { 
-                priority: taskToSave.priority,
-                type: taskToSave.type || 'TASK', 
-                target_position: taskToSave.targetPosition,
-                difficulty: taskToSave.difficulty || 'MEDIUM',
-                estimated_hours: taskToSave.estimatedHours || 0,
-                assignee_type: taskToSave.assigneeType,
-                caution: taskToSave.caution,
-                importance: taskToSave.importance,
-                content_id: taskToSave.contentId || null,
-                roadmap_id: taskToSave.roadmapId || null,
+        const nowStr = format(new Date(), 'yyyy-MM-dd');
+        const effectiveEndDate = taskToSave.endDate
+            ? (taskToSave.endDate instanceof Date ? taskToSave.endDate : new Date(taskToSave.endDate))
+            : new Date();
+        const isCurrentlyOverdue =
+            !taskToSave.isUnscheduled && format(effectiveEndDate, 'yyyy-MM-dd') < nowStr;
+
+        let dbPayload: Record<string, unknown>;
+
+        if (patchFields) {
+            const scopedPayload = buildScopedUpdatePayload(taskToSave, patchFields, isContent);
+            const touchesSchedule =
+                patchFields.includes('endDate') || patchFields.includes('isUnscheduled');
+            dbPayload = {
+                ...scopedPayload,
+                ...(touchesSchedule && existingTask?.is_penalized && !isCurrentlyOverdue
+                    ? {
+                          is_penalized: false,
+                          last_penalized_at: null,
+                      }
+                    : {}),
+            };
+        } else {
+            const basePayload = {
+                title: taskToSave.title,
+                description: taskToSave.description,
+                status: taskToSave.status,
+                tags: taskToSave.tags,
+                start_date: taskToSave.startDate.toISOString(),
+                end_date: taskToSave.endDate.toISOString(),
+                assignee_ids: (taskToSave.assigneeIds || []).filter(Boolean),
+                scheduled_time: taskToSave.scheduledTime,
+                assets: taskToSave.assets || [], 
+                ...(isContent ? {} : { 
+                    priority: taskToSave.priority,
+                    type: taskToSave.type || 'TASK', 
+                    target_position: taskToSave.targetPosition,
+                    difficulty: taskToSave.difficulty || 'MEDIUM',
+                    estimated_hours: taskToSave.estimatedHours || 0,
+                    assignee_type: taskToSave.assigneeType,
+                    caution: taskToSave.caution,
+                    importance: taskToSave.importance,
+                    content_id: taskToSave.contentId || null,
+                    roadmap_id: taskToSave.roadmapId || null,
+                    ...(taskToSave.projectId !== undefined ? { project_id: taskToSave.projectId || null } : {}),
+                    ...(taskToSave.phaseId !== undefined ? { phase_id: taskToSave.phaseId || null } : {}),
+                    ...(taskToSave.dependsOnTaskId !== undefined
+                        ? { depends_on_task_id: taskToSave.dependsOnTaskId || null }
+                        : {}),
+                    ...(taskToSave.isMilestone !== undefined ? { is_milestone: Boolean(taskToSave.isMilestone) } : {}),
+                    ...(taskToSave.workstream !== undefined ? { workstream: taskToSave.workstream || 'GENERAL' } : {}),
+                    ...(taskToSave.checklistItems !== undefined
+                        ? { checklist_items: taskToSave.checklistItems || [] }
+                        : {}),
+                    show_on_board: taskToSave.showOnBoard || false,
+                    script_id: taskToSave.scriptId || null 
+                }) 
+            };
+
+            const contentPayload = isContent ? {
+                pillar: taskToSave.pillar,
+                content_formats: taskToSave.contentFormats || [],
+                category: taskToSave.category || null,
+                remark: taskToSave.remark || null,
+                channel_id: taskToSave.channelId || null,
+                target_platform: taskToSave.targetPlatforms || null,
+                is_unscheduled: taskToSave.isUnscheduled || false,
+                idea_owner_ids: taskToSave.ideaOwnerIds || [],
+                editor_ids: taskToSave.editorIds || [],
+                published_links: taskToSave.publishedLinks || null,
+                shoot_date: taskToSave.shootDate ? taskToSave.shootDate.toISOString() : null,
+                shoot_location: taskToSave.shootLocation || null,
+                shoot_trip_id: taskToSave.shootTripId || null,
+                shoot_time_start: taskToSave.shootTimeStart || null,
+                shoot_time_end: taskToSave.shootTimeEnd || null,
+                shoot_notes: taskToSave.shootNotes || null,
+                is_in_shoot_queue: taskToSave.isInShootQueue || false,
+                local_path: taskToSave.localPath !== undefined ? (taskToSave.localPath || null) : (existingTask?.localPath || null),
+                drive_label: taskToSave.driveLabel !== undefined ? (taskToSave.driveLabel || null) : (existingTask?.driveLabel || null),
+                storage_hub_id: taskToSave.storageHubId !== undefined ? (taskToSave.storageHubId || null) : (existingTask?.storageHubId || null),
+                scheduled_time: taskToSave.scheduledTime,
+                sub_checklist_progress: taskToSave.subChecklistProgress || {},
                 ...(taskToSave.projectId !== undefined ? { project_id: taskToSave.projectId || null } : {}),
                 ...(taskToSave.phaseId !== undefined ? { phase_id: taskToSave.phaseId || null } : {}),
-                ...(taskToSave.dependsOnTaskId !== undefined
-                    ? { depends_on_task_id: taskToSave.dependsOnTaskId || null }
-                    : {}),
-                ...(taskToSave.isMilestone !== undefined ? { is_milestone: Boolean(taskToSave.isMilestone) } : {}),
-                ...(taskToSave.workstream !== undefined ? { workstream: taskToSave.workstream || 'GENERAL' } : {}),
-                ...(taskToSave.checklistItems !== undefined
-                    ? { checklist_items: taskToSave.checklistItems || [] }
-                    : {}),
-                show_on_board: taskToSave.showOnBoard || false,
-                script_id: taskToSave.scriptId || null 
-            }) 
-        };
+                ...(taskToSave.workstream !== undefined ? { workstream: taskToSave.workstream || 'CONTENT_ADS' } : {}),
+            } : {};
 
-        const contentPayload = isContent ? {
-            pillar: taskToSave.pillar,
-            content_formats: taskToSave.contentFormats || [],
-            category: taskToSave.category || null,
-            remark: taskToSave.remark || null,
-            channel_id: taskToSave.channelId || null,
-            target_platform: taskToSave.targetPlatforms || null,
-            is_unscheduled: taskToSave.isUnscheduled || false,
-            idea_owner_ids: taskToSave.ideaOwnerIds || [],
-            editor_ids: taskToSave.editorIds || [],
-            published_links: taskToSave.publishedLinks || null,
-            shoot_date: taskToSave.shootDate ? taskToSave.shootDate.toISOString() : null,
-            shoot_location: taskToSave.shootLocation || null,
-            shoot_trip_id: taskToSave.shootTripId || null,
-            shoot_time_start: taskToSave.shootTimeStart || null,
-            shoot_time_end: taskToSave.shootTimeEnd || null,
-            shoot_notes: taskToSave.shootNotes || null,
-            is_in_shoot_queue: taskToSave.isInShootQueue || false,
-            local_path: taskToSave.localPath !== undefined ? (taskToSave.localPath || null) : (existingTask?.localPath || null),
-            drive_label: taskToSave.driveLabel !== undefined ? (taskToSave.driveLabel || null) : (existingTask?.driveLabel || null),
-            storage_hub_id: taskToSave.storageHubId !== undefined ? (taskToSave.storageHubId || null) : (existingTask?.storageHubId || null),
-            scheduled_time: taskToSave.scheduledTime,
-            sub_checklist_progress: taskToSave.subChecklistProgress || {},
-            ...(taskToSave.projectId !== undefined ? { project_id: taskToSave.projectId || null } : {}),
-            ...(taskToSave.phaseId !== undefined ? { phase_id: taskToSave.phaseId || null } : {}),
-            ...(taskToSave.workstream !== undefined ? { workstream: taskToSave.workstream || 'CONTENT_ADS' } : {}),
-        } : {};
+            dbPayload = { 
+                ...basePayload, 
+                ...contentPayload,
+                // Reset penalization if it's no longer overdue
+                ...(isUpdate && existingTask?.is_penalized && !isCurrentlyOverdue ? {
+                    is_penalized: false,
+                    last_penalized_at: null
+                } : {})
+            };
+        }
 
-        const nowStr = format(new Date(), 'yyyy-MM-dd');
-        const isCurrentlyOverdue = !taskToSave.isUnscheduled && format(taskToSave.endDate, 'yyyy-MM-dd') < nowStr;
-
-        const dbPayload = { 
-            ...basePayload, 
-            ...contentPayload,
-            // Reset penalization if it's no longer overdue
-            ...(isUpdate && existingTask?.is_penalized && !isCurrentlyOverdue ? {
-                is_penalized: false,
-                last_penalized_at: null
-            } : {})
-        };
+        // Build clean task representation for optimistic state & diffing
+        const cleanTaskForState: Task = { ...taskToSave };
+        delete cleanTaskForState._patchFields;
 
         // --- Optimistic Update ---
         if (isUpdate) {
+            if (Object.keys(dbPayload).length === 0) {
+                return true;
+            }
+
             const previousTasks = [...tasks];
             
-            // Update Context State Immediately (always check inside prev to avoid closure/stale state race)
+            // Update Context State Immediately (preserving already-hydrated detail fields on partial/scoped updates)
             setTasks(prev => {
                 const existsInPrev = prev.some(t => t.id === task.id);
                 if (existsInPrev) {
                     if (task.contentId && task.showOnBoard === false) {
                         return prev.filter(t => t.id !== task.id);
                     }
-                    return prev.map(t => t.id === task.id ? { ...t, ...task } : t);
+                    return prev.map(t => {
+                        if (t.id !== task.id) return t;
+                        if (patchFields) {
+                            const patched: Record<string, unknown> = { ...t };
+                            for (const field of patchFields) {
+                                patched[field] = cleanTaskForState[field];
+                            }
+                            return patched as unknown as Task;
+                        }
+                        return mergeTaskStatePreservingDetails(t, cleanTaskForState);
+                    });
                 } else {
                     if (task.type === 'CONTENT' || (task.contentId && task.showOnBoard === true)) {
-                        return [...prev, task];
+                        return [...prev, cleanTaskForState];
                     }
                     return prev;
                 }
@@ -497,37 +556,62 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
             }
 
             try {
+                const candidateOptionalCols = isContent
+                    ? OPTIONAL_CONTENT_PROJECT_COLUMNS
+                    : OPTIONAL_TASK_PROJECT_COLUMNS;
+                const currentUpdatePayload: Record<string, unknown> = { ...dbPayload };
+
                 let { data: updatedRows, error } = await (supabase.from(table) as any)
-                    .update(dbPayload)
+                    .update(currentUpdatePayload)
                     .eq('id', task.id)
                     .select('id');
-                if (
-                    error &&
-                    (error.code === '42703' ||
+
+                for (let attempt = 0; attempt < candidateOptionalCols.length && error; attempt += 1) {
+                    const activeOptional = new Set(
+                        candidateOptionalCols.filter((c) => c in currentUpdatePayload)
+                    );
+                    if (activeOptional.size === 0) break;
+
+                    const matchedMissing = detectMissingColumnsFromError(
+                        error,
+                        candidateOptionalCols,
+                        activeOptional
+                    );
+                    const msgLower = (error.message || '').toLowerCase();
+                    const isGenericColErr =
+                        error.code === '42703' ||
                         error.code === 'PGRST204' ||
-                        error.message?.includes('project_id') ||
-                        error.message?.includes('phase_id') ||
-                        error.message?.includes('depends_on_task_id') ||
-                        error.message?.includes('is_milestone') ||
-                        error.message?.includes('workstream') ||
-                        error.message?.includes('checklist_items'))
-                ) {
-                    const {
-                        project_id: _omittedProjectId,
-                        phase_id: _omittedPhaseId,
-                        depends_on_task_id: _omittedDep,
-                        is_milestone: _omittedMs,
-                        workstream: _omittedWorkstream,
-                        checklist_items: _omittedChecklist,
-                        ...legacyPayload
-                    } = dbPayload as Record<string, unknown>;
+                        msgLower.includes('does not exist') ||
+                        msgLower.includes('schema cache');
+
+                    if (!isGenericColErr && matchedMissing.length === 0) break;
+
+                    const colsToStrip =
+                        matchedMissing.length > 0
+                            ? matchedMissing
+                            : [candidateOptionalCols.find((c) => activeOptional.has(c))].filter(
+                                  (v): v is (typeof candidateOptionalCols)[number] => Boolean(v)
+                              );
+                    if (colsToStrip.length === 0) break;
+
+                    if (colsToStrip.includes('project_id') && taskToSave.projectId) {
+                        throw new Error(
+                            `ฐานข้อมูลยังไม่มีคอลัมน์ project_id บนตาราง ${table} กรุณารัน SQL Migration (20261213000000 / 20261213030000) ก่อนบันทึกงานโปรเจกต์`
+                        );
+                    }
+
+                    colsToStrip.forEach((col) => {
+                        delete currentUpdatePayload[col];
+                    });
+
                     const retry = await (supabase.from(table) as any)
-                        .update(legacyPayload)
+                        .update(currentUpdatePayload)
                         .eq('id', task.id)
                         .select('id');
                     updatedRows = retry.data;
                     error = retry.error;
                 }
+
                 if (error) throw error;
                 if (!updatedRows || updatedRows.length === 0) {
                     throw new Error('ไม่มีสิทธิ์แก้ไขรายการนี้ หรือพื้นที่ทำงานไม่ตรงกัน กรุณารีเฟรชหน้าจอแล้วลองใหม่');
@@ -551,7 +635,16 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
 
                 // --- SMART AUDIT LOGGING (V10) ---
                 if (user && existingTask) {
-                    const { textDiffs, structuredChanges } = generateSmartDiff(existingTask, task, contextData);
+                    const diffTarget: Task = patchFields
+                        ? (() => {
+                              const next: Record<string, unknown> = { ...existingTask };
+                              for (const field of patchFields) {
+                                  next[field] = cleanTaskForState[field];
+                              }
+                              return next as unknown as Task;
+                          })()
+                        : cleanTaskForState;
+                    const { textDiffs, structuredChanges } = generateSmartDiff(existingTask, diffTarget, contextData);
                     
                     if (textDiffs.length > 0) {
                         await supabase.from('task_logs').insert({
@@ -562,14 +655,14 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
                             details: `แก้ไข: ${textDiffs.join(', ')}`,
                             metadata: {
                                 changes: structuredChanges,
-                                source: 'TASK_MODAL'
+                                source: patchFields ? 'QUICK_PATCH' : 'TASK_MODAL'
                             }
                         });
                     }
                 }
 
-                // --- 🚀 NEW: Sponsorship Detail Save ---
-                if (isContent && task.sponsorship !== undefined) {
+                // --- 🚀 NEW: Sponsorship Detail Save (Skip during scoped quick-patches) ---
+                if (!patchFields && isContent && task.sponsorship !== undefined) {
                     if (task.sponsorship && task.sponsorship.isSponsored) {
                         await sponsorshipService.saveSponsorshipDetail(task.id, task.sponsorship);
                     } else {
@@ -598,37 +691,65 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
                 console.error(dbError);
                 setTasks(previousTasks); // Rollback
                 showToast('บันทึกไม่สำเร็จ: ' + dbError.message, 'error');
+                return false;
             }
-        } 
+            return true;
+        }
         else {
             // Create New
             try {
-                const insertPayload = { id: taskToSave.id, ...dbPayload };
-                let { error } = await (supabase.from(table) as any).insert(insertPayload);
-                if (
-                    error &&
-                    (error.code === '42703' ||
+                const candidateOptionalCols = isContent
+                    ? OPTIONAL_CONTENT_PROJECT_COLUMNS
+                    : OPTIONAL_TASK_PROJECT_COLUMNS;
+                const currentInsertPayload: Record<string, unknown> = {
+                    id: taskToSave.id,
+                    org_id: getActiveOrgIdSync(),
+                    ...dbPayload,
+                };
+                let { error } = await (supabase.from(table) as any).insert(currentInsertPayload);
+
+                for (let attempt = 0; attempt < candidateOptionalCols.length && error; attempt += 1) {
+                    const activeOptional = new Set(
+                        candidateOptionalCols.filter((c) => c in currentInsertPayload)
+                    );
+                    if (activeOptional.size === 0) break;
+
+                    const matchedMissing = detectMissingColumnsFromError(
+                        error,
+                        candidateOptionalCols,
+                        activeOptional
+                    );
+                    const msgLower = (error.message || '').toLowerCase();
+                    const isGenericColErr =
+                        error.code === '42703' ||
                         error.code === 'PGRST204' ||
-                        error.message?.includes('project_id') ||
-                        error.message?.includes('phase_id') ||
-                        error.message?.includes('depends_on_task_id') ||
-                        error.message?.includes('is_milestone') ||
-                        error.message?.includes('workstream') ||
-                        error.message?.includes('checklist_items'))
-                ) {
-                    const {
-                        project_id: _omittedProjectId,
-                        phase_id: _omittedPhaseId,
-                        depends_on_task_id: _omittedDep,
-                        is_milestone: _omittedMs,
-                        workstream: _omittedWorkstream,
-                        checklist_items: _omittedChecklist,
-                        ...legacyInsertPayload
-                    } = insertPayload as Record<string, unknown>;
-                    const retry = await (supabase.from(table) as any).insert(legacyInsertPayload);
+                        msgLower.includes('does not exist') ||
+                        msgLower.includes('schema cache');
+
+                    if (!isGenericColErr && matchedMissing.length === 0) break;
+
+                    const colsToStrip =
+                        matchedMissing.length > 0
+                            ? matchedMissing
+                            : [candidateOptionalCols.find((c) => activeOptional.has(c))].filter(
+                                  (v): v is (typeof candidateOptionalCols)[number] => Boolean(v)
+                              );
+                    if (colsToStrip.length === 0) break;
+
+                    if (colsToStrip.includes('project_id') && taskToSave.projectId) {
+                        throw new Error(
+                            `ฐานข้อมูลยังไม่มีคอลัมน์ project_id บนตาราง ${table} กรุณารัน SQL Migration (20261213000000 / 20261213030000) ก่อนบันทึกงานโปรเจกต์`
+                        );
+                    }
+
+                    colsToStrip.forEach((col) => {
+                        delete currentInsertPayload[col];
+                    });
+
+                    const retry = await (supabase.from(table) as any).insert(currentInsertPayload);
                     error = retry.error;
                 }
-                
+
                 if (error) throw error;
                 
                 const { data: { user } } = await supabase.auth.getUser();
@@ -668,10 +789,12 @@ export const useTasks = (setIsModalOpen?: (isOpen: boolean) => void) => {
                 if (!silentToast) {
                     showToast('สร้างใหม่สำเร็จ', 'success');
                 }
+                return true;
 
             } catch (dbError: any) {
                  console.error(dbError);
                  showToast('สร้างไม่สำเร็จ: ' + dbError.message, 'error');
+                 return false;
             }
         }
     };

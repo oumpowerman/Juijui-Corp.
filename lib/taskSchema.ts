@@ -1,4 +1,11 @@
-import { Task, ReviewStatus, Platform, ProjectWorkstream, TaskChecklistItem } from '../types';
+import {
+    Task,
+    TaskPatchField,
+    ReviewStatus,
+    Platform,
+    ProjectWorkstream,
+    TaskChecklistItem,
+} from '../types';
 
 const normalizeWorkstream = (raw: unknown, fallback: ProjectWorkstream): ProjectWorkstream => {
     if (typeof raw === 'string') {
@@ -31,16 +38,37 @@ const parseChecklistItems = (raw: unknown): TaskChecklistItem[] => {
  * Level 2: FULL_SELECT_FIELDS - Complete dataset for detail modals, edit forms, and paginated full inventory tables.
  */
 
-export const CONTENT_SUMMARY_FIELDS = `
-    id, title, status, channel_id, pillar, category, content_formats, tags,
-    start_date, end_date, created_at, updated_at, is_unscheduled, scheduled_time,
-    target_platform, assignee_ids, idea_owner_ids, editor_ids, shoot_trip_id,
-    shoot_date, shoot_location, is_in_shoot_queue, is_soft_finished, sla_revert_count,
-    local_path, drive_label, storage_hub_id, sub_checklist_progress,
-    project_id, phase_id, workstream
+export const OPTIONAL_TASK_PROJECT_COLUMNS = [
+    'workstream',
+    'checklist_items',
+    'phase_id',
+    'depends_on_task_id',
+    'is_milestone',
+    'project_id',
+] as const;
+
+export const OPTIONAL_CONTENT_PROJECT_COLUMNS = [
+    'workstream',
+    'phase_id',
+    'project_id',
+] as const;
+
+const TASK_BASE_SUMMARY_FIELDS = `
+    id, title, type, status, priority, start_date, end_date, created_at, updated_at,
+    assignee_ids, content_id, show_on_board, target_position, roadmap_id,
+    sla_revert_count, difficulty, assignee_type, estimated_hours, scheduled_time,
+    caution, importance, script_id, contents(title)
 `.replace(/\s+/g, ' ').trim();
 
-export const CONTENT_SUMMARY_FIELDS_LEGACY = `
+const TASK_BASE_FULL_FIELDS = `
+    id, title, description, type, status, priority, start_date, end_date, created_at, updated_at,
+    assignee_ids, content_id, show_on_board, target_position, roadmap_id,
+    sla_revert_count, difficulty, assignee_type, estimated_hours, scheduled_time,
+    caution, importance, assets, script_id, tags, is_penalized, last_penalized_at,
+    contents(title), task_reviews(id, round, status, is_completed, scheduled_at, reviewer_id, feedback, feedback_categories, task_id)
+`.replace(/\s+/g, ' ').trim();
+
+const CONTENT_BASE_SUMMARY_FIELDS = `
     id, title, status, channel_id, pillar, category, content_formats, tags,
     start_date, end_date, created_at, updated_at, is_unscheduled, scheduled_time,
     target_platform, assignee_ids, idea_owner_ids, editor_ids, shoot_trip_id,
@@ -48,35 +76,7 @@ export const CONTENT_SUMMARY_FIELDS_LEGACY = `
     local_path, drive_label, storage_hub_id, sub_checklist_progress
 `.replace(/\s+/g, ' ').trim();
 
-export const TASK_SUMMARY_FIELDS = `
-    id, title, type, status, priority, start_date, end_date, created_at, updated_at, 
-    assignee_ids, content_id, show_on_board, target_position, roadmap_id, project_id,
-    phase_id, depends_on_task_id, is_milestone, workstream, checklist_items,
-    sla_revert_count, difficulty, assignee_type, estimated_hours, scheduled_time,
-    caution, importance, script_id, contents(title)
-`.replace(/\s+/g, ' ').trim();
-
-export const TASK_SUMMARY_FIELDS_LEGACY = `
-    id, title, type, status, priority, start_date, end_date, created_at, updated_at, 
-    assignee_ids, content_id, show_on_board, target_position, roadmap_id, 
-    sla_revert_count, difficulty, assignee_type, estimated_hours, scheduled_time,
-    caution, importance, script_id, contents(title)
-`.replace(/\s+/g, ' ').trim();
-
-export const CONTENT_FULL_SELECT_FIELDS = `
-    id, title, description, status, pillar, category, content_formats, tags,
-    start_date, end_date, channel_id, created_at, updated_at, is_unscheduled, remark, scheduled_time,
-    target_platform, assignee_ids, idea_owner_ids, editor_ids, shoot_trip_id,
-    shoot_date, shoot_location, shoot_time_start, shoot_time_end, shoot_notes,
-    is_in_shoot_queue, is_soft_finished, sla_revert_count, local_path, drive_label, storage_hub_id,
-    published_links, sub_checklist_progress, assets, is_penalized, last_penalized_at,
-    project_id, phase_id, workstream,
-    task_reviews(id, round, status, is_completed, scheduled_at, reviewer_id, feedback, feedback_categories, content_id),
-    content_analytics(id, platform),
-    sponsorship_details(is_sponsored, deal_value, requirements, payment_status, is_paid, invoice_url, client_id)
-`.replace(/\s+/g, ' ').trim();
-
-export const CONTENT_FULL_SELECT_FIELDS_LEGACY = `
+const CONTENT_BASE_FULL_FIELDS = `
     id, title, description, status, pillar, category, content_formats, tags,
     start_date, end_date, channel_id, created_at, updated_at, is_unscheduled, remark, scheduled_time,
     target_platform, assignee_ids, idea_owner_ids, editor_ids, shoot_trip_id,
@@ -88,22 +88,215 @@ export const CONTENT_FULL_SELECT_FIELDS_LEGACY = `
     sponsorship_details(is_sponsored, deal_value, requirements, payment_status, is_paid, invoice_url, client_id)
 `.replace(/\s+/g, ' ').trim();
 
-export const TASK_FULL_SELECT_FIELDS = `
-    id, title, description, type, status, priority, start_date, end_date, created_at, updated_at, 
-    assignee_ids, content_id, show_on_board, target_position, roadmap_id, project_id,
-    phase_id, depends_on_task_id, is_milestone, workstream, checklist_items,
-    sla_revert_count, difficulty, assignee_type, estimated_hours, scheduled_time,
-    caution, importance, assets, script_id, tags, is_penalized, last_penalized_at,
-    contents(title), task_reviews(id, round, status, is_completed, scheduled_at, reviewer_id, feedback, feedback_categories, task_id)
-`.replace(/\s+/g, ' ').trim();
+export const buildTaskSelectFields = (
+    full: boolean,
+    excludedColumns: ReadonlySet<string>
+): string => {
+    const base = full ? TASK_BASE_FULL_FIELDS : TASK_BASE_SUMMARY_FIELDS;
+    const activeOptional = OPTIONAL_TASK_PROJECT_COLUMNS.filter((col) => !excludedColumns.has(col));
+    return activeOptional.length > 0 ? `${base}, ${activeOptional.join(', ')}` : base;
+};
 
-export const TASK_FULL_SELECT_FIELDS_LEGACY = `
-    id, title, description, type, status, priority, start_date, end_date, created_at, updated_at, 
-    assignee_ids, content_id, show_on_board, target_position, roadmap_id, 
-    sla_revert_count, difficulty, assignee_type, estimated_hours, scheduled_time,
-    caution, importance, assets, script_id, tags, is_penalized, last_penalized_at,
-    contents(title), task_reviews(id, round, status, is_completed, scheduled_at, reviewer_id, feedback, feedback_categories, task_id)
-`.replace(/\s+/g, ' ').trim();
+export const buildContentSelectFields = (
+    full: boolean,
+    excludedColumns: ReadonlySet<string>
+): string => {
+    const base = full ? CONTENT_BASE_FULL_FIELDS : CONTENT_BASE_SUMMARY_FIELDS;
+    const activeOptional = OPTIONAL_CONTENT_PROJECT_COLUMNS.filter(
+        (col) => !excludedColumns.has(col)
+    );
+    return activeOptional.length > 0 ? `${base}, ${activeOptional.join(', ')}` : base;
+};
+
+/**
+ * Inspects a PostgREST / PostgreSQL error (42703 / PGRST204) and returns the exact
+ * missing column name(s) from `candidateColumns`, or falls back to the first present
+ * candidate only if the error confirms a missing column without naming one.
+ */
+export const detectMissingColumnsFromError = (
+    err: { code?: string; message?: string } | null | undefined,
+    candidateColumns: readonly string[],
+    activeColumns?: ReadonlySet<string>
+): string[] => {
+    if (!err) return [];
+    const msg = (err.message || '').toLowerCase();
+    const isColumnError =
+        err.code === '42703' ||
+        err.code === 'PGRST204' ||
+        msg.includes('does not exist') ||
+        msg.includes('schema cache');
+    if (!isColumnError) return [];
+
+    const matched = candidateColumns.filter((col) => {
+        if (activeColumns && !activeColumns.has(col)) return false;
+        const pattern = new RegExp(`\\b${col.toLowerCase()}\\b`);
+        return pattern.test(msg);
+    });
+    return matched;
+};
+
+export const CONTENT_SUMMARY_FIELDS = buildContentSelectFields(false, new Set());
+export const CONTENT_SUMMARY_FIELDS_LEGACY = CONTENT_BASE_SUMMARY_FIELDS;
+export const TASK_SUMMARY_FIELDS = buildTaskSelectFields(false, new Set());
+export const TASK_SUMMARY_FIELDS_LEGACY = TASK_BASE_SUMMARY_FIELDS;
+export const CONTENT_FULL_SELECT_FIELDS = buildContentSelectFields(true, new Set());
+export const CONTENT_FULL_SELECT_FIELDS_LEGACY = CONTENT_BASE_FULL_FIELDS;
+export const TASK_FULL_SELECT_FIELDS = buildTaskSelectFields(true, new Set());
+export const TASK_FULL_SELECT_FIELDS_LEGACY = TASK_BASE_FULL_FIELDS;
+
+/**
+ * Heavy / detail-only fields that are intentionally NOT selected in SUMMARY queries.
+ * Partial task objects (`_isPartial: true`) hold synthetic empty defaults for these keys
+ * and MUST NEVER overwrite hydrated/DB values.
+ */
+export const CONTENT_DETAIL_ONLY_KEYS: ReadonlySet<keyof Task> = new Set<keyof Task>([
+    'description',
+    'remark',
+    'publishedLinks',
+    'assets',
+    'shootTimeStart',
+    'shootTimeEnd',
+    'shootNotes',
+    'reviews',
+    'sponsorship',
+    'hasAnalytics',
+    'analyticsStatus',
+    'is_penalized',
+    'last_penalized_at',
+]);
+
+export const TASK_DETAIL_ONLY_KEYS: ReadonlySet<keyof Task> = new Set<keyof Task>([
+    'description',
+    'assets',
+    'tags',
+    'reviews',
+    'is_penalized',
+    'last_penalized_at',
+]);
+
+/**
+ * Safely merges a partial Task (loaded via SUMMARY_FIELDS) onto a hydrated full Task
+ * without allowing synthetic empty defaults from the partial object to wipe detail-only DB fields.
+ */
+export const mergePartialTaskOntoFull = (fullTask: Task, partialTask: Task): Task => {
+    const detailOnlyKeys =
+        partialTask.type === 'CONTENT' ? CONTENT_DETAIL_ONLY_KEYS : TASK_DETAIL_ONLY_KEYS;
+    const merged: Record<string, unknown> = { ...fullTask };
+    const entries = Object.entries(partialTask) as [keyof Task, unknown][];
+
+    for (const [key, value] of entries) {
+        if (key === '_isPartial' || key === '_patchFields') continue;
+        if (detailOnlyKeys.has(key)) continue;
+        if (value !== undefined) {
+            merged[key] = value;
+        }
+    }
+
+    merged._isPartial = false;
+    return merged as unknown as Task;
+};
+
+/**
+ * Preserves already-hydrated full detail fields in React state when a newer summary row arrives.
+ */
+export const mergeTaskStatePreservingDetails = (existing: Task, incoming: Task): Task => {
+    if (!existing._isPartial && incoming._isPartial) {
+        return mergePartialTaskOntoFull(existing, incoming);
+    }
+    return { ...existing, ...incoming };
+};
+
+/**
+ * Builds a minimal, field-scoped Supabase UPDATE payload containing ONLY the explicitly modified columns.
+ * Guarantees quick actions (drag-drop, status toggle, dependency shift) can never overwrite unrelated fields.
+ */
+export const buildScopedUpdatePayload = (
+    task: Task,
+    patchFields: readonly TaskPatchField[],
+    isContent: boolean
+): Record<string, unknown> => {
+    const payload: Record<string, unknown> = {};
+
+    for (const field of patchFields) {
+        switch (field) {
+            case 'title':
+                payload.title = task.title;
+                break;
+            case 'description':
+                payload.description = task.description;
+                break;
+            case 'status':
+                payload.status = task.status;
+                break;
+            case 'priority':
+                if (!isContent) payload.priority = task.priority;
+                break;
+            case 'tags':
+                payload.tags = task.tags || [];
+                break;
+            case 'startDate':
+                payload.start_date =
+                    task.startDate instanceof Date
+                        ? task.startDate.toISOString()
+                        : new Date(task.startDate).toISOString();
+                break;
+            case 'endDate':
+                payload.end_date =
+                    task.endDate instanceof Date
+                        ? task.endDate.toISOString()
+                        : new Date(task.endDate).toISOString();
+                break;
+            case 'isUnscheduled':
+                if (isContent) payload.is_unscheduled = Boolean(task.isUnscheduled);
+                break;
+            case 'scheduledTime':
+                payload.scheduled_time = task.scheduledTime || null;
+                break;
+            case 'assigneeIds':
+                payload.assignee_ids = (task.assigneeIds || []).filter(Boolean);
+                break;
+            case 'shootDate':
+                if (isContent) {
+                    payload.shoot_date = task.shootDate
+                        ? (task.shootDate instanceof Date
+                              ? task.shootDate
+                              : new Date(task.shootDate)
+                          ).toISOString()
+                        : null;
+                }
+                break;
+            case 'shootTimeStart':
+                if (isContent) payload.shoot_time_start = task.shootTimeStart || null;
+                break;
+            case 'shootTimeEnd':
+                if (isContent) payload.shoot_time_end = task.shootTimeEnd || null;
+                break;
+            case 'projectId':
+                payload.project_id = task.projectId || null;
+                break;
+            case 'phaseId':
+                payload.phase_id = task.phaseId || null;
+                break;
+            case 'workstream':
+                payload.workstream = task.workstream || (isContent ? 'CONTENT_ADS' : 'GENERAL');
+                break;
+            case 'dependsOnTaskId':
+                if (!isContent) payload.depends_on_task_id = task.dependsOnTaskId || null;
+                break;
+            case 'isMilestone':
+                if (!isContent) payload.is_milestone = Boolean(task.isMilestone);
+                break;
+            case 'checklistItems':
+                if (!isContent) payload.checklist_items = task.checklistItems || [];
+                break;
+            case 'showOnBoard':
+                if (!isContent) payload.show_on_board = Boolean(task.showOnBoard);
+                break;
+        }
+    }
+
+    return payload;
+};
 
 /**
  * Maps a raw Supabase `contents` row into a strongly-typed `Task` object.

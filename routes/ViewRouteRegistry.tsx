@@ -113,7 +113,7 @@ interface ViewRouteRegistryProps {
   // Action Handlers
   handleNavigate: (view: ViewMode) => void;
   handleEditTask: (task: any, currentViewMode?: string) => void;
-  handleSaveTask: (task: any) => void;
+  handleSaveTask: (task: any) => Promise<boolean | void> | void;
   handleDeleteTask: (taskId: string, taskType?: any) => Promise<boolean | void> | boolean | void;
   handleDelayTask: (taskId: string, targetDate: any, reason: string, profileId: string) => void;
   handleSelectDate: (date: any) => void;
@@ -259,7 +259,7 @@ export const ViewRouteRegistry: React.FC<ViewRouteRegistryProps> = ({
                   // @ts-ignore
                   handleSaveTask(t);
                 }}
-                onUpdateStatus={(t, s) => handleSaveTask({ ...t, status: s })}
+                onUpdateStatus={(t, s) => handleSaveTask({ ...t, status: s, _patchFields: ['status'] })}
                 onRangeChange={checkAndExpandRange}
                 isFetching={isTaskFetching}
                 onToggleWorkbox={() => setIsWorkboxOpen(!isWorkboxOpen)}

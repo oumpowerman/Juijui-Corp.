@@ -38,7 +38,7 @@ interface QuickProjectTaskModalProps {
     users: User[];
     currentUser: User;
     masterOptions: MasterOption[];
-    onSave: (task: Task) => Promise<void> | void;
+    onSave: (task: Task) => Promise<boolean | void> | void;
     onOpenFullTaskModal?: (task: Task) => void;
     onRequestCreateProject: () => void;
     onSelectedProjectChange?: (projectId: string) => void;
@@ -412,7 +412,8 @@ export const QuickProjectTaskModal: React.FC<QuickProjectTaskModalProps> = ({
                       _isNewImport: true,
                   };
 
-            await onSave(taskPayload);
+            const savedResult = await onSave(taskPayload);
+            if (savedResult === false) return;
             onClose();
         } finally {
             setIsSubmitting(false);

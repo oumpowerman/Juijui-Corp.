@@ -11,8 +11,68 @@ export interface ImportPartialAlert {
     message: string;
 }
 
-export type SortKey = 'title' | 'status' | 'date' | 'remark' | 'publishDate' | 'shootDate' | 'shortNote' | 'ideaOwner' | 'editor' | 'helper' | 'createdAt';
+export const VALID_SORT_KEYS = [
+    'title',
+    'status',
+    'date',
+    'remark',
+    'publishDate',
+    'shootDate',
+    'shortNote',
+    'ideaOwner',
+    'editor',
+    'helper',
+    'createdAt',
+] as const;
+
+export type SortKey = (typeof VALID_SORT_KEYS)[number];
 export type SortDirection = 'asc' | 'desc';
+
+export const isValidSortKey = (val: string | null | undefined): val is SortKey =>
+    Boolean(val && (VALID_SORT_KEYS as readonly string[]).includes(val));
+
+const THAI_DIGIT_MAP: Record<string, string> = {
+    '๐': '0',
+    '๑': '1',
+    '๒': '2',
+    '๓': '3',
+    '๔': '4',
+    '๕': '5',
+    '๖': '6',
+    '๗': '7',
+    '๘': '8',
+    '๙': '9',
+};
+
+const normalizeTitleForNaturalSort = (raw: string | null | undefined): string =>
+    (raw || '')
+        .replace(/[๐-๙]/g, (d) => THAI_DIGIT_MAP[d] ?? d)
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+
+const naturalTitleCollator = new Intl.Collator('th', {
+    numeric: true,
+    sensitivity: 'base',
+});
+
+/**
+ * Compares two content titles using natural numeric sorting,
+ * ignoring case and collapsing excess whitespace (matches DB compute_natural_sort_key).
+ */
+export const compareNaturalTitles = (
+    aTitle: string | null | undefined,
+    bTitle: string | null | undefined,
+    direction: SortDirection = 'asc'
+): number => {
+    const normA = normalizeTitleForNaturalSort(aTitle);
+    const normB = normalizeTitleForNaturalSort(bTitle);
+    let cmp = naturalTitleCollator.compare(normA, normB);
+    if (cmp === 0) {
+        cmp = (aTitle || '').localeCompare(bTitle || '', 'th');
+    }
+    return direction === 'desc' ? -cmp : cmp;
+};
 
 export interface StockSortConfig {
     key: string;

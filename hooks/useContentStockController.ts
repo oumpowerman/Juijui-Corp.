@@ -13,6 +13,7 @@ import { executeResilientStockImport, ImportSubmitProgress, formatSupabaseError 
 import {
     SortKey,
     SortDirection,
+    isValidSortKey,
     StockFilterState,
     StockViewState,
     StockDataResult,
@@ -126,7 +127,15 @@ export const useContentStockController = ({ globalTasks, channels, users, master
         }, { replace: true });
     }, [setSearchParams]);
 
-    const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
+    const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(() => {
+        const rawKey = searchParams.get('sortBy');
+        if (!isValidSortKey(rawKey)) return null;
+        const rawDir = searchParams.get('sortDir');
+        const defaultDir: SortDirection =
+            rawKey === 'date' || rawKey === 'publishDate' || rawKey === 'shootDate' ? 'desc' : 'asc';
+        const direction: SortDirection = rawDir === 'asc' || rawDir === 'desc' ? rawDir : defaultDir;
+        return { key: rawKey, direction };
+    });
 
     const currentPage = parseInt(searchParams.get('stockPage') || '1', 10) || 1;
     const setCurrentPage = useCallback((page: number | ((prev: number) => number)) => {
@@ -292,12 +301,28 @@ export const useContentStockController = ({ globalTasks, channels, users, master
                 changed = true;
             }
 
+            // Sync Sort Config
+            const currentSortBy = next.get('sortBy') || '';
+            const currentSortDir = next.get('sortDir') || '';
+            const newSortBy = sortConfig?.key || '';
+            const newSortDir = sortConfig?.direction || '';
+            if (newSortBy !== currentSortBy || newSortDir !== currentSortDir) {
+                if (sortConfig) {
+                    next.set('sortBy', sortConfig.key);
+                    next.set('sortDir', sortConfig.direction);
+                } else {
+                    next.delete('sortBy');
+                    next.delete('sortDir');
+                }
+                changed = true;
+            }
+
             return changed ? next : prev;
         }, { replace: true });
     }, [
         filterChannel, filterFormat, filterStatuses, filterCategory, filterPillar,
         searchQuery, filterOnlyOverdue, filterOnlyMissingStorage, showStockOnly,
-        searchParams, setSearchParams
+        sortConfig, searchParams, setSearchParams
     ]);
 
     // Reset pagination when filters change (skip initial mount, avoid setCurrentPage in deps)
@@ -656,6 +681,10 @@ export const useContentStockController = ({ globalTasks, channels, users, master
             if (showStockOnly) {
                 url.searchParams.set('stockOnly', 'true');
             }
+            if (sortConfig) {
+                url.searchParams.set('sortBy', sortConfig.key);
+                url.searchParams.set('sortDir', sortConfig.direction);
+            }
 
             const shareUrl = url.toString();
             const copied = await copyTextToClipboard(shareUrl);
@@ -696,7 +725,7 @@ export const useContentStockController = ({ globalTasks, channels, users, master
     }, [
         filterChannel, filterFormat, filterStatuses, filterCategory, filterPillar,
         searchQuery, filterOnlyOverdue, filterOnlyMissingStorage, showStockOnly,
-        viewTab, contentSubTab, currentPage, channels, showToast
+        sortConfig, viewTab, contentSubTab, currentPage, channels, showToast
     ]);
 
     // ==========================================

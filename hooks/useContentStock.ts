@@ -10,7 +10,8 @@ import {
     StockSortConfig, 
     stockCacheMap, 
     clearStockCache, 
-    isStorageRequiredStatus 
+    isStorageRequiredStatus,
+    compareNaturalTitles,
 } from './content-stock/types';
 import { checkDoesItMatchFilters } from './content-stock/contentStockFilterMatcher';
 import { 
@@ -147,6 +148,11 @@ export const useContentStock = ({
 
                 if (isUsingMemoryFilter) {
                     mapped = mapped.filter(task => checkDoesItMatchFiltersBound(task, filters));
+                    if (sortConfig?.key === 'title') {
+                        mapped = [...mapped].sort((a, b) =>
+                            compareNaturalTitles(a.title, b.title, sortConfig.direction)
+                        );
+                    }
                     finalCount = mapped.length;
                     
                     const from = (page - 1) * pageSize;

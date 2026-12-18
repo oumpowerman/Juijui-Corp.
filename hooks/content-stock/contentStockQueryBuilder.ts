@@ -156,7 +156,7 @@ export const buildContentStockQuery = (
     // Sorting
     if (sortConfig) {
         const sortKeyMap: Record<string, string> = {
-            'title': 'title', 
+            'title': 'title_sort_key', 
             'status': 'status', 
             'date': 'end_date', 
             'publishDate': 'end_date',
@@ -169,6 +169,7 @@ export const buildContentStockQuery = (
             'createdAt': 'created_at'
         };
         const dbKey = sortKeyMap[sortConfig.key] || 'created_at';
+        const isAsc = sortConfig.direction === 'asc';
         
         const isPublishDateSort = sortConfig.key === 'publishDate' || sortConfig.key === 'date';
         if (isPublishDateSort) {
@@ -176,11 +177,22 @@ export const buildContentStockQuery = (
         }
 
         query = query.order(dbKey, { 
-            ascending: sortConfig.direction === 'asc',
+            ascending: isAsc,
             nullsFirst: false 
         });
+
+        // Tie-breakers ensure deterministic pagination across pages
+        if (sortConfig.key === 'title') {
+            query = query.order('title', {
+                ascending: isAsc,
+                nullsFirst: false,
+            });
+        }
+        query = query.order('id', { ascending: true });
     } else {
-        query = query.order('created_at', { ascending: false });
+        query = query
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true });
     }
 
     // Pagination (bypassed if memory filter is active)
